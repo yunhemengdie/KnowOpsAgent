@@ -1,0 +1,192 @@
+# Copy this file to application.yml and fill credentials via environment variables.
+# Do not commit real API keys, tokens, or private service endpoints.
+
+server:
+  port: 9900
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8
+
+file:
+  upload:
+    path: ./uploads
+    allowed-extensions: txt,md,pdf
+
+spring:
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 50MB
+      max-request-size: 50MB
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+  datasource:
+    url: ${MYSQL_URL:jdbc:mysql://localhost:3306/testdb?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6380}
+      database: ${REDIS_DATABASE:0}
+      password: ${REDIS_PASSWORD:root}
+      timeout: ${REDIS_TIMEOUT:10s}
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        multimodal-models: ${DASHSCOPE_MULTIMODAL_MODELS:qwen3.7-plus}
+        thinking-enabled-models: ${DASHSCOPE_THINKING_ENABLED_MODELS:qwen3.7-max-2026-05-17}
+        options:
+          timeout: ${DASHSCOPE_CHAT_TIMEOUT_MS:180000}
+      retry:
+        max-attempts: ${DASHSCOPE_RETRY_MAX_ATTEMPTS:3}
+        backoff:
+          initial-interval: ${DASHSCOPE_RETRY_INITIAL_INTERVAL_MS:2000}
+          multiplier: ${DASHSCOPE_RETRY_MULTIPLIER:2}
+          max-interval: ${DASHSCOPE_RETRY_MAX_INTERVAL_MS:10000}
+    mcp:
+      client:
+        enabled: ${MCP_CLIENT_ENABLED:false}
+        name: tencent-mcp-server
+        version: 1.0.0
+        initialized: ${MCP_CLIENT_INITIALIZED:false}
+        request-timeout: ${MCP_CLIENT_REQUEST_TIMEOUT:60s}
+        type: ASYNC
+        sse:
+          connections:
+            tencent-cls:
+              url: ${MCP_TENCENT_CLS_URL:http://localhost:3000}
+              sse-endpoint: ${MCP_TENCENT_CLS_SSE_ENDPOINT:/sse}
+
+milvus:
+  host: ${MILVUS_HOST:localhost}
+  port: ${MILVUS_PORT:19530}
+  username: ${MILVUS_USERNAME:}
+  password: ${MILVUS_PASSWORD:}
+  database: ${MILVUS_DATABASE:default}
+  timeout: ${MILVUS_TIMEOUT_MS:10000}
+
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+  access-key: ${MINIO_ACCESS_KEY:minioadmin}
+  secret-key: ${MINIO_SECRET_KEY:minioadmin}
+  bucket-name: ${MINIO_BUCKET:mineru-data}
+
+llm:
+  provider: ${LLM_PROVIDER:openai}
+
+openai:
+  api-key: ${OPENAI_API_KEY:}
+  base-url: ${OPENAI_BASE_URL:https://integrate.api.nvidia.com/v1}
+  chat:
+    model: ${OPENAI_CHAT_MODEL:z-ai/glm-5.1}
+
+dashscope:
+  api:
+    key: ${DASHSCOPE_API_KEY:}
+    base-url: ${DASHSCOPE_API_BASE_URL:https://dashscope.aliyuncs.com/api/v1}
+    compatible-base-url: ${DASHSCOPE_COMPATIBLE_API_BASE_URL:https://dashscope.aliyuncs.com/compatible-api/v1}
+  embedding:
+    model: ${DASHSCOPE_EMBEDDING_MODEL:text-embedding-v4}
+
+image-description:
+  api-key: ${IMAGE_DESCRIPTION_API_KEY:${OPENAI_API_KEY:}}
+  base-url: ${IMAGE_DESCRIPTION_BASE_URL:${OPENAI_BASE_URL:https://integrate.api.nvidia.com/v1}}
+  model: ${IMAGE_DESCRIPTION_MODEL:moonshotai/kimi-k2.6}
+  temperature: ${IMAGE_DESCRIPTION_TEMPERATURE:0.2}
+  max-tokens: ${IMAGE_DESCRIPTION_MAX_TOKENS:512}
+  top-p: ${IMAGE_DESCRIPTION_TOP_P:0.8}
+
+chat:
+  model: ${CHAT_MODEL:z-ai/glm-5.1}
+
+title-summary:
+  model: ${TITLE_SUMMARY_MODEL:deepseek-ai/deepseek-v4-flash}
+
+intent-recognition:
+  model: ${INTENT_RECOGNITION_MODEL:deepseek-ai/deepseek-v4-flash}
+
+document:
+  chunk:
+    max-size: ${DOCUMENT_CHUNK_MAX_SIZE:1200}
+    overlap: ${DOCUMENT_CHUNK_OVERLAP:120}
+
+rag:
+  top-k: ${RAG_TOP_K:5}
+  candidate-top-k: ${RAG_CANDIDATE_TOP_K:20}
+  content-max-chars: ${RAG_CONTENT_MAX_CHARS:1600}
+  min-rerank-score: ${RAG_MIN_RERANK_SCORE:0.5}
+  session-scoped-search: ${RAG_SESSION_SCOPED_SEARCH:true}
+  model: ${RAG_MODEL:${CHAT_MODEL:glm-5.1}}
+  query-rewrite:
+    llm:
+      enabled: ${RAG_QUERY_REWRITE_ENABLED:true}
+      model: ${RAG_QUERY_REWRITE_MODEL:deepseek-ai/deepseek-v4-flash}
+      temperature: ${RAG_QUERY_REWRITE_TEMPERATURE:0.1}
+      max-token: ${RAG_QUERY_REWRITE_MAX_TOKEN:256}
+  rerank:
+    enabled: ${RAG_RERANK_ENABLED:true}
+    model: ${RAG_RERANK_MODEL:qwen3-rerank}
+    endpoint: ${RAG_RERANK_ENDPOINT:https://dashscope.aliyuncs.com/compatible-api/v1/reranks}
+    instruct: "你是内部 AIOps 运维知识库重排器。优先选择能直接回答用户问题的片段，尤其是告警处理步骤、query_logs 工具参数、日志主题、查询条件、联系人、故障原因和短期/长期处置措施。"
+  hybrid:
+    enabled: ${RAG_HYBRID_ENABLED:true}
+    dense-top-k: ${RAG_HYBRID_DENSE_TOP_K:10}
+    sparse-top-k: ${RAG_HYBRID_SPARSE_TOP_K:10}
+    rank-strategy: ${RAG_HYBRID_RANK_STRATEGY:rrf}
+
+mineru:
+  cloud:
+    enabled: ${MINERU_CLOUD_ENABLED:false}
+    base-url: ${MINERU_BASE_URL:https://mineru.net}
+    token: ${MINERU_TOKEN:}
+    model-version: ${MINERU_MODEL_VERSION:vlm}
+    poll-interval-ms: ${MINERU_POLL_INTERVAL_MS:3000}
+    poll-timeout-ms: ${MINERU_POLL_TIMEOUT_MS:300000}
+
+prometheus:
+  base-url: ${PROMETHEUS_BASE_URL:http://localhost:9090}
+  timeout: ${PROMETHEUS_TIMEOUT_SECONDS:10}
+  mock-enabled: ${PROMETHEUS_MOCK_ENABLED:true}
+
+cls:
+  mock-enabled: ${CLS_MOCK_ENABLED:true}
+  topic-id: ${CLS_TOPIC_ID:}
+  topic-name: ${CLS_TOPIC_NAME:web-server-log}
+
+research-feed:
+  enabled: ${RESEARCH_FEED_ENABLED:true}
+  github-token: ${GITHUB_TOKEN:}
+  connect-timeout-ms: ${RESEARCH_FEED_CONNECT_TIMEOUT_MS:15000}
+  read-timeout-ms: ${RESEARCH_FEED_READ_TIMEOUT_MS:30000}
+  session-ttl-seconds: ${RESEARCH_FEED_SESSION_TTL_SECONDS:86400}
+  arxiv-categories: ${RESEARCH_FEED_ARXIV_CATEGORIES:cs.AI,cs.CV,cs.SY,cs.RO}
+  arxiv-max-results: ${RESEARCH_FEED_ARXIV_MAX_RESULTS:200}
+  github-per-page: ${RESEARCH_FEED_GITHUB_PER_PAGE:30}
+  batch-size: ${RESEARCH_FEED_BATCH_SIZE:10}
+
+academic-search:
+  skills-path: ${ACADEMIC_SEARCH_SKILLS_PATH:skills}
+  connect-timeout-ms: ${ACADEMIC_SEARCH_CONNECT_TIMEOUT_MS:10000}
+  read-timeout-ms: ${ACADEMIC_SEARCH_READ_TIMEOUT_MS:20000}
+  arxiv:
+    max-results: ${ACADEMIC_SEARCH_ARXIV_MAX_RESULTS:20}
+
+aiops:
+  mcp-tool-log:
+    enabled: ${AIOPS_MCP_TOOL_LOG_ENABLED:false}
+    max-chars: ${AIOPS_MCP_TOOL_LOG_MAX_CHARS:4000}
+  model-log:
+    enabled: ${AIOPS_MODEL_LOG_ENABLED:false}
+    max-chars: ${AIOPS_MODEL_LOG_MAX_CHARS:4000}

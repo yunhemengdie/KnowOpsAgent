@@ -1,0 +1,72 @@
+# Maven / Java build output
+target/
+target-*/
+*.class
+*.jar
+*.war
+*.ear
+
+# Keep Maven wrapper jars if the wrapper is added later
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE metadata
+.idea/
+*.iws
+*.iml
+*.ipr
+.classpath
+.factorypath
+.project
+.settings/
+.springBeans
+.sts4-cache/
+nbproject/private/
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+build/
+
+# VS Code / local editor state
+.vscode/
+
+# Local agent and browser automation state
+.claude/settings.local.json
+.playwright-cli/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs and runtime state
+*.log
+logs/
+server.pid
+server.err.log
+server.log
+
+# Uploaded/runtime files
+uploads/
+
+# Docker bind-mount data
+volumes/
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+src/main/resources/application.yml
+src/main/resources/application-*.yml
+!src/main/resources/application.example.yml
+application-local.yml
+application-*.local.yml
+
+# Generated Spring metadata accidentally produced at repo root
+/META-INF/
+
+# Stray package/class output accidentally produced at repo root
+/com/
+
+# Codex or interrupted-build scratch directories
+/target-codex/
+/target-blocked-*/
