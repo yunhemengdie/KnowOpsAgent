@@ -314,6 +314,7 @@ public class ChatService {
                     当前问题识别为学术论文搜索。请通过 SkillsAgentHook/read_skill 读取 academic-search skill，按 skill 说明调用 searchAcademicPapers。
                     默认检索 5-8 篇、最多 8 篇、优先近 5 年的相关论文；如果用户指定数量、年份或方向，以用户要求为准。
                     回答只能基于 searchAcademicPapers 返回的标题、作者、年份、链接和摘要级信息给出摘要级指导；不要编造论文信息，不要声称已阅读 PDF 全文。
+                    如果用户在最近一次论文搜索后要求“精读第 N 篇”，应通过 academic-search skill 调用 readAcademicPaperFromLastSearch；只有工具返回 fullTextRead=true 时才可声称基于全文精读。
                     """);
             case TIME_QUERY -> systemPromptBuilder.append("当前问题识别为时间查询。优先调用 getCurrentDateTime 工具。\n");
             case GENERAL_CHAT -> {

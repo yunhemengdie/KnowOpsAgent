@@ -1,6 +1,6 @@
 ---
 name: academic-search
-description: Search configured academic metadata sources for a research topic and provide abstract-level reading guidance.
+description: Search configured academic metadata sources for a research topic, save numbered results, and optionally read a user-selected arXiv PDF.
 ---
 
 # Academic Search
@@ -11,7 +11,8 @@ related work, or recent progress.
 
 ## Required Tool
 
-Call `searchAcademicPapers` before answering paper-search questions.
+- Call `searchAcademicPapers` before answering paper-search questions.
+- Call `readAcademicPaperFromLastSearch` when the user selects a numbered paper from the latest academic-search results for full reading.
 
 ## Search Behavior
 
@@ -24,7 +25,18 @@ Call `searchAcademicPapers` before answering paper-search questions.
 - Rank results by relevance first, then recency, then source priority.
 - Results may come from configured academic metadata sources such as arXiv and optional OpenAlex.
 - Do not invent papers, authors, URLs, abstracts, dates, citation counts, venues, categories, concepts, or PDF links.
-- V1.2 uses metadata and abstracts only. Do not claim to have read the full PDF.
+- Search answers use metadata and abstracts only. Do not claim to have read the full PDF from search results alone.
+
+## Full-reading v1.3
+
+- Call `searchAcademicPapers` before answering paper-search questions.
+- The search result list is numbered and saved as the latest academic-search results for the current conversation.
+- If the user asks to read, deep-read, 精读, or analyze the Nth paper from the latest results, call `readAcademicPaperFromLastSearch`.
+- `readAcademicPaperFromLastSearch` uses one-based numbering: 1 means the first paper shown to the user.
+- V1.3 supports full reading only for arXiv PDF results.
+- OpenAlex remains a metadata-only source in v1.3.
+- Do not claim full-text reading unless MinerU parsing succeeds and the tool result says `fullTextRead=true`.
+- If the tool result says `ABSTRACT_ONLY` or `FAILED`, clearly say the answer is based only on metadata and abstracts, and mention retry when `retryable=true`.
 
 ## Answer Format
 

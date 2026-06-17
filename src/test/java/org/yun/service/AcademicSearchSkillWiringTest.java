@@ -41,6 +41,9 @@ class AcademicSearchSkillWiringTest {
             assertTrue(text.contains("OpenAlex"));
             assertTrue(text.toLowerCase(Locale.ROOT).contains("ask at most one clarifying question"));
             assertTrue(text.contains("Do not claim to have read the full PDF"));
+            assertTrue(text.contains("readAcademicPaperFromLastSearch"));
+            assertTrue(text.contains("latest academic-search results"));
+            assertTrue(text.contains("Do not claim full-text reading unless MinerU parsing succeeds"));
         }
     }
 }

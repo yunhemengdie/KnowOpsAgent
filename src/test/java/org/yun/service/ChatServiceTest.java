@@ -148,6 +148,7 @@ class ChatServiceTest {
 
         assertTrue(prompt.contains("academic-search skill"));
         assertTrue(prompt.contains("searchAcademicPapers"));
+        assertTrue(prompt.contains("精读第 N 篇") || prompt.contains("readAcademicPaperFromLastSearch"));
         assertTrue(prompt.contains("不要编造论文信息"));
         assertTrue(prompt.contains("不要声称已阅读 PDF 全文") || prompt.contains("摘要级"));
     }
