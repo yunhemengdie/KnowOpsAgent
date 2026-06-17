@@ -23,7 +23,14 @@ public class AcademicSearchSessionStore {
 
         List<AcademicSearchResultDto> copies = new ArrayList<>(results.size());
         for (AcademicSearchResultDto result : results) {
+            if (result == null) {
+                continue;
+            }
             copies.add(copyResult(result));
+        }
+
+        if (copies.isEmpty()) {
+            return;
         }
 
         latestResults.put(key, List.copyOf(copies));
@@ -81,14 +88,29 @@ public class AcademicSearchSessionStore {
         copy.setPublishedAt(source.getPublishedAt());
         copy.setUpdatedAt(source.getUpdatedAt());
         copy.setArxivId(source.getArxivId());
-        copy.setAuthors(source.getAuthors() == null ? null : List.copyOf(source.getAuthors()));
-        copy.setCategories(source.getCategories() == null ? null : List.copyOf(source.getCategories()));
+        copy.setAuthors(copyStringList(source.getAuthors()));
+        copy.setCategories(copyStringList(source.getCategories()));
         copy.setDoi(source.getDoi());
         copy.setYear(source.getYear());
         copy.setVenue(source.getVenue());
         copy.setSourceId(source.getSourceId());
         copy.setCitationCount(source.getCitationCount());
-        copy.setConcepts(source.getConcepts() == null ? null : List.copyOf(source.getConcepts()));
+        copy.setConcepts(copyStringList(source.getConcepts()));
         return copy;
+    }
+
+    private List<String> copyStringList(List<String> values) {
+        if (values == null) {
+            return null;
+        }
+
+        List<String> copies = new ArrayList<>(values.size());
+        for (String value : values) {
+            if (value != null) {
+                copies.add(value);
+            }
+        }
+
+        return List.copyOf(copies);
     }
 }

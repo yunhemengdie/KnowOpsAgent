@@ -115,6 +115,57 @@ class AcademicSearchSessionStoreTest {
         assertEquals("Kept paper", store.select("conversation-1", 1).getTitle());
     }
 
+    @Test
+    void saveSkipsNullResultsAndKeepsValidResultsSelectable() {
+        AcademicSearchSessionStore store = new AcademicSearchSessionStore();
+        List<AcademicSearchResultDto> results = new ArrayList<>();
+        results.add(null);
+        results.add(result("Valid paper"));
+
+        store.save("conversation-1", results);
+
+        assertEquals("Valid paper", store.select("conversation-1", 1).getTitle());
+        assertEquals(1, store.get("conversation-1").size());
+    }
+
+    @Test
+    void saveWithOnlyNullResultsDoesNotReplaceExistingState() {
+        AcademicSearchSessionStore store = new AcademicSearchSessionStore();
+        store.save("conversation-1", List.of(result("Existing paper")));
+        List<AcademicSearchResultDto> results = new ArrayList<>();
+        results.add(null);
+        results.add(null);
+
+        store.save("conversation-1", results);
+
+        assertEquals("Existing paper", store.select("conversation-1", 1).getTitle());
+        assertEquals(1, store.get("conversation-1").size());
+    }
+
+    @Test
+    void saveFiltersNullElementsFromStringLists() {
+        AcademicSearchSessionStore store = new AcademicSearchSessionStore();
+        AcademicSearchResultDto dto = fullResult("Paper with sparse metadata");
+        dto.setAuthors(new ArrayList<>());
+        dto.getAuthors().add("Ada Lovelace");
+        dto.getAuthors().add(null);
+        dto.getAuthors().add("Grace Hopper");
+        dto.setCategories(new ArrayList<>());
+        dto.getCategories().add(null);
+        dto.getCategories().add("cs.AI");
+        dto.setConcepts(new ArrayList<>());
+        dto.getConcepts().add("Artificial intelligence");
+        dto.getConcepts().add(null);
+        dto.getConcepts().add("Information retrieval");
+
+        store.save("conversation-1", List.of(dto));
+
+        AcademicSearchResultDto stored = store.select("conversation-1", 1);
+        assertEquals(List.of("Ada Lovelace", "Grace Hopper"), stored.getAuthors());
+        assertEquals(List.of("cs.AI"), stored.getCategories());
+        assertEquals(List.of("Artificial intelligence", "Information retrieval"), stored.getConcepts());
+    }
+
     private AcademicSearchResultDto result(String title) {
         AcademicSearchResultDto dto = new AcademicSearchResultDto();
         dto.setTitle(title);
