@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.yun.document.constant.DocumentStatus;
 import org.yun.document.entity.KnowledgeDocument;
@@ -24,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -81,9 +83,10 @@ class DocumentProcessServiceImplAcademicPdfTest {
 
         service.completePdfParsingAndIndex(42L, markdown);
 
-        verify(service).completePdfParsing(42L, markdown, false);
-        verify(service).split(42L);
-        verify(service).embedAndStore(42L);
+        InOrder inOrder = inOrder(service);
+        inOrder.verify(service).completePdfParsing(42L, markdown, false);
+        inOrder.verify(service).split(42L);
+        inOrder.verify(service).embedAndStore(42L);
     }
 
     @Test
