@@ -70,3 +70,6 @@ application-*.local.yml
 # Codex or interrupted-build scratch directories
 /target-codex/
 /target-blocked-*/
+
+# Local git worktrees
+.worktrees/
