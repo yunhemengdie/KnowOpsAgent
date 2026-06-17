@@ -4,6 +4,7 @@ import org.yun.dto.AcademicSearchResultDto;
 import org.yun.service.academic.AcademicSearchProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.w3c.dom.Document;
@@ -64,24 +65,37 @@ public class AcademicSearchService {
         this.providers = Collections.emptyList();
     }
 
+    @Autowired
     public AcademicSearchService(List<AcademicSearchProvider> providers) {
         this.providers = providers == null ? Collections.emptyList() : providers;
     }
 
     public List<AcademicSearchResultDto> search(String query, int limit) {
-        if (providers.isEmpty()) {
-            return searchArxiv(query, limit);
+        String normalized = query == null ? "" : query.trim();
+        if (normalized.isBlank()) {
+            return List.of();
         }
+
+        int requestedLimit = normalizeLimit(limit);
+        if (providers.isEmpty()) {
+            return shapeResults(searchArxiv(normalized, requestedLimit), normalized, requestedLimit);
+        }
+        List<AcademicSearchResultDto> all = new ArrayList<>();
         for (AcademicSearchProvider provider : providers) {
             if (provider == null) {
                 continue;
             }
-            List<AcademicSearchResultDto> results = provider.search(query, limit);
-            if (results != null && !results.isEmpty()) {
-                return results;
+            try {
+                List<AcademicSearchResultDto> results = provider.search(normalized, requestedLimit);
+                if (results != null && !results.isEmpty()) {
+                    all.addAll(results);
+                }
+            } catch (Exception e) {
+                logger.warn("Academic search provider {} failed: {}",
+                        provider.getClass().getName(), e.getMessage());
             }
         }
-        return List.of();
+        return shapeResults(all, normalized, requestedLimit);
     }
 
     public List<AcademicSearchResultDto> searchArxiv(String query, int limit) {
@@ -164,43 +178,31 @@ public class AcademicSearchService {
 
         int requestedLimit = normalizeLimit(limit);
         LocalDate cutoff = LocalDate.now(ZoneOffset.UTC).minusYears(DEFAULT_YEAR_WINDOW);
-        Set<String> arxivIds = new HashSet<>();
-        Set<String> titles = new HashSet<>();
-        Set<String> urls = new HashSet<>();
+        Set<String> dedupeKeys = new HashSet<>();
         List<AcademicSearchResultDto> shaped = new ArrayList<>();
 
         for (AcademicSearchResultDto dto : input) {
-            if (dto == null || isOlderThan(dto.getPublishedAt(), cutoff)) {
+            if (dto == null) {
                 continue;
             }
-            String arxivId = normalizeKey(dto.getArxivId());
-            if (!arxivId.isBlank() && arxivIds.contains(arxivId)) {
+            LocalDate date = resultDate(dto);
+            if (!LocalDate.MIN.equals(date) && date.isBefore(cutoff)) continue;
+
+            String dedupeKey = dedupeKey(dto);
+            if (!dedupeKey.isBlank() && dedupeKeys.contains(dedupeKey)) {
                 continue;
             }
-            String title = normalizeKey(dto.getTitle());
-            if (!title.isBlank() && titles.contains(title)) {
-                continue;
-            }
-            String url = normalizeKey(dto.getUrl());
-            if (!url.isBlank() && urls.contains(url)) {
-                continue;
-            }
-            if (!arxivId.isBlank()) {
-                arxivIds.add(arxivId);
-            }
-            if (!title.isBlank()) {
-                titles.add(title);
-            }
-            if (!url.isBlank()) {
-                urls.add(url);
+            if (!dedupeKey.isBlank()) {
+                dedupeKeys.add(dedupeKey);
             }
             shaped.add(dto);
         }
 
         shaped.sort(Comparator
                 .comparingInt((AcademicSearchResultDto result) -> relevanceScore(result, query)).reversed()
-                .thenComparing((AcademicSearchResultDto result) -> publishedDate(result.getPublishedAt()),
-                        Comparator.reverseOrder()));
+                .thenComparing((AcademicSearchResultDto result) -> resultDate(result),
+                        Comparator.reverseOrder())
+                .thenComparingInt(AcademicSearchService::sourcePriority));
 
         if (shaped.size() <= requestedLimit) {
             return shaped;
@@ -277,16 +279,6 @@ public class AcademicSearchService {
         return Math.max(1, Math.min(requested, MAX_DEMO_LIMIT));
     }
 
-    private static boolean isOlderThan(String publishedAt, LocalDate cutoff) {
-        LocalDate published = parsePublishedDate(publishedAt);
-        return published != null && published.isBefore(cutoff);
-    }
-
-    private static LocalDate publishedDate(String publishedAt) {
-        LocalDate published = parsePublishedDate(publishedAt);
-        return published == null ? LocalDate.MIN : published;
-    }
-
     private static LocalDate parsePublishedDate(String publishedAt) {
         if (publishedAt == null || publishedAt.isBlank()) {
             return null;
@@ -303,6 +295,32 @@ public class AcademicSearchService {
         }
     }
 
+    private static LocalDate resultDate(AcademicSearchResultDto dto) {
+        LocalDate published = parsePublishedDate(dto.getPublishedAt());
+        if (published != null) {
+            return published;
+        }
+        if (dto.getYear() != null) {
+            try {
+                return LocalDate.of(dto.getYear(), 1, 1);
+            } catch (Exception ignored) {
+                return LocalDate.MIN;
+            }
+        }
+        return LocalDate.MIN;
+    }
+
+    private static int sourcePriority(AcademicSearchResultDto dto) {
+        String source = normalizeKey(dto.getSource());
+        if ("arxiv".equals(source)) {
+            return 0;
+        }
+        if ("openalex".equals(source)) {
+            return 1;
+        }
+        return 50;
+    }
+
     private static int relevanceScore(AcademicSearchResultDto dto, String query) {
         if (dto == null || query == null || query.isBlank()) {
             return 0;
@@ -310,6 +328,8 @@ public class AcademicSearchService {
         String searchable = String.join(" ",
                 nullToEmpty(dto.getTitle()),
                 nullToEmpty(dto.getSummary()),
+                nullToEmpty(dto.getVenue()),
+                String.join(" ", dto.getConcepts() == null ? List.of() : dto.getConcepts()),
                 String.join(" ", dto.getCategories() == null ? List.of() : dto.getCategories()))
                 .toLowerCase(Locale.ROOT);
         Set<String> tokens = new LinkedHashSet<>();
@@ -330,6 +350,40 @@ public class AcademicSearchService {
 
     private static String normalizeKey(String value) {
         return collapseWs(value).toLowerCase(Locale.ROOT);
+    }
+
+    private static String normalizeDoi(String value) {
+        String normalized = normalizeKey(value);
+        if (normalized.startsWith("https://doi.org/")) {
+            return normalized.substring("https://doi.org/".length());
+        }
+        if (normalized.startsWith("http://doi.org/")) {
+            return normalized.substring("http://doi.org/".length());
+        }
+        if (normalized.startsWith("doi:")) {
+            return normalized.substring("doi:".length()).trim();
+        }
+        return normalized;
+    }
+
+    private static String dedupeKey(AcademicSearchResultDto dto) {
+        String doi = normalizeDoi(dto.getDoi());
+        if (!doi.isBlank()) {
+            return "doi:" + doi;
+        }
+        String arxivId = normalizeKey(dto.getArxivId());
+        if (!arxivId.isBlank()) {
+            return "arxiv:" + arxivId;
+        }
+        String title = normalizeKey(dto.getTitle());
+        if (!title.isBlank()) {
+            return "title:" + title;
+        }
+        String url = normalizeKey(dto.getUrl());
+        if (!url.isBlank()) {
+            return "url:" + url;
+        }
+        return "";
     }
 
     private static String nullToEmpty(String value) {

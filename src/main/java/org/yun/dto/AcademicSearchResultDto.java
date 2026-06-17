@@ -21,4 +21,10 @@ public class AcademicSearchResultDto {
     private String arxivId;
     private List<String> authors;
     private List<String> categories;
+    private String doi;
+    private Integer year;
+    private String venue;
+    private String sourceId;
+    private Integer citationCount;
+    private List<String> concepts;
 }

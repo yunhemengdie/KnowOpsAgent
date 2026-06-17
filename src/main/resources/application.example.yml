@@ -182,6 +182,11 @@ academic-search:
   read-timeout-ms: ${ACADEMIC_SEARCH_READ_TIMEOUT_MS:20000}
   arxiv:
     max-results: ${ACADEMIC_SEARCH_ARXIV_MAX_RESULTS:20}
+  openalex:
+    enabled: ${ACADEMIC_SEARCH_OPENALEX_ENABLED:true}
+    api-key: ${OPENALEX_API_KEY:}
+    base-url: ${ACADEMIC_SEARCH_OPENALEX_BASE_URL:https://api.openalex.org}
+    max-results: ${ACADEMIC_SEARCH_OPENALEX_MAX_RESULTS:20}
 
 aiops:
   mcp-tool-log:

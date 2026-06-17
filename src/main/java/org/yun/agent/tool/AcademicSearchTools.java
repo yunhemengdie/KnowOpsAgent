@@ -17,7 +17,7 @@ public class AcademicSearchTools {
         this.academicSearchService = academicSearchService;
     }
 
-    @Tool(description = "Search external academic papers via arXiv-backed academic paper search. Use concise English academic keywords for Chinese or conversational input. Returns up to 8 abstract-level paper metadata results and prefers recent relevant papers.")
+    @Tool(description = "Search external academic papers via configured academic metadata sources such as arXiv and optional OpenAlex. Use concise English academic keywords for Chinese or conversational input. Returns up to 8 abstract-level paper metadata results and prefers recent relevant papers.")
     public List<AcademicSearchResultDto> searchAcademicPapers(
             @ToolParam(description = "Research topic, paper title, or concise English academic search query") String query) {
         return academicSearchService.search(query, 8);

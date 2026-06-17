@@ -1,10 +1,13 @@
 package org.yun.service;
 
 import org.yun.dto.AcademicSearchResultDto;
+import org.yun.service.academic.AcademicSearchProvider;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.lang.reflect.Constructor;
 import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentCaptor.forClass;
@@ -21,9 +25,36 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class AcademicSearchServiceTest {
+
+    @Test
+    void academicResultDtoCarriesOpenAlexMetadata() {
+        AcademicSearchResultDto dto = new AcademicSearchResultDto();
+
+        dto.setDoi("10.1145/example");
+        dto.setYear(2026);
+        dto.setVenue("OpenAlex Test Venue");
+        dto.setSourceId("https://openalex.org/W123");
+        dto.setCitationCount(42);
+        dto.setConcepts(List.of("Computer vision", "Precision livestock farming"));
+
+        assertEquals("10.1145/example", dto.getDoi());
+        assertEquals(2026, dto.getYear());
+        assertEquals("OpenAlex Test Venue", dto.getVenue());
+        assertEquals("https://openalex.org/W123", dto.getSourceId());
+        assertEquals(42, dto.getCitationCount());
+        assertEquals(List.of("Computer vision", "Precision livestock farming"), dto.getConcepts());
+    }
+
+    @Test
+    void providerListConstructorIsAutowiredForSpringRuntimeAggregation() throws Exception {
+        Constructor<AcademicSearchService> constructor = AcademicSearchService.class.getConstructor(List.class);
+
+        assertNotNull(constructor.getAnnotation(Autowired.class));
+    }
 
     @Test
     void searchShouldParseArxivAtomXml() {
@@ -167,6 +198,117 @@ class AcademicSearchServiceTest {
     }
 
     @Test
+    void searchAggregatesAllProvidersAndShapesCombinedResults() {
+        AcademicSearchProvider first = mock(AcademicSearchProvider.class);
+        AcademicSearchProvider second = mock(AcademicSearchProvider.class);
+        AcademicSearchService service = new AcademicSearchService(List.of(first, second));
+
+        AcademicSearchResultDto firstResult = result("2601.00001v1", "General farm note",
+                "Broad paper about agriculture", "2024-01-01T00:00:00Z");
+        firstResult.setDoi("https://doi.org/10.1000/abc");
+        firstResult.setSource("OpenAlex");
+
+        AcademicSearchResultDto duplicate = result("2601.00002v1", "General farm note updated",
+                "Updated duplicate paper", "2026-01-01T00:00:00Z");
+        duplicate.setDoi("doi:10.1000/abc");
+        duplicate.setSource("arXiv");
+
+        AcademicSearchResultDto secondResult = result("2601.00003v1", "Livestock vision recognition",
+                "Computer vision for livestock", "2026-01-02T00:00:00Z");
+        secondResult.setDoi("10.1000/xyz");
+        secondResult.setSource("arXiv");
+        secondResult.setConcepts(List.of("Livestock"));
+
+        when(first.search("livestock vision", 8)).thenReturn(List.of(firstResult));
+        when(second.search("livestock vision", 8)).thenReturn(List.of(duplicate, secondResult));
+
+        List<AcademicSearchResultDto> results = service.search("  livestock vision  ", 8);
+
+        assertEquals(2, results.size());
+        assertEquals("2601.00003v1", results.get(0).getArxivId());
+        assertEquals("2601.00001v1", results.get(1).getArxivId());
+        verify(first, times(1)).search("livestock vision", 8);
+        verify(second, times(1)).search("livestock vision", 8);
+    }
+
+    @Test
+    void searchContinuesWhenProviderThrows() {
+        AcademicSearchProvider first = mock(AcademicSearchProvider.class);
+        AcademicSearchProvider second = mock(AcademicSearchProvider.class);
+        AcademicSearchService service = new AcademicSearchService(List.of(first, second));
+
+        when(first.search("smart farming", 8)).thenThrow(new RuntimeException("boom"));
+        AcademicSearchResultDto result = result("2601.00011v1", "Smart farming systems",
+                "Computer vision for farms", "2026-01-02T00:00:00Z");
+        result.setSource("arXiv");
+        when(second.search("smart farming", 8)).thenReturn(List.of(result));
+
+        List<AcademicSearchResultDto> results = service.search(" smart farming ", 8);
+
+        assertEquals(1, results.size());
+        assertEquals("2601.00011v1", results.get(0).getArxivId());
+        verify(first, times(1)).search("smart farming", 8);
+        verify(second, times(1)).search("smart farming", 8);
+    }
+
+    @Test
+    void shapeResultsDeduplicatesByDoiBeforeTitle() {
+        AcademicSearchService service = new AcademicSearchService(null, null, null);
+        List<AcademicSearchResultDto> input = List.of(
+                doiResult("https://doi.org/10.1000/abc", "First title", "2026-01-01T00:00:00Z"),
+                doiResult("doi:10.1000/abc", "Different title", "2026-01-02T00:00:00Z")
+        );
+
+        List<AcademicSearchResultDto> results = service.shapeResults(input, "", 8);
+
+        assertEquals(1, results.size());
+        assertEquals("First title", results.get(0).getTitle());
+    }
+
+    @Test
+    void shapeResultsDoesNotUseTitleFallbackWhenDoiIsPresent() {
+        AcademicSearchService service = new AcademicSearchService(null, null, null);
+        List<AcademicSearchResultDto> input = List.of(
+                doiResult("10.1000/abc", "Shared title", "2026-01-01T00:00:00Z"),
+                doiResult("10.1000/xyz", "Shared title", "2026-01-02T00:00:00Z")
+        );
+
+        List<AcademicSearchResultDto> results = service.shapeResults(input, "", 8);
+
+        assertEquals(2, results.size());
+    }
+
+    @Test
+    void shapeResultsUsesYearWhenPublishedAtMissing() {
+        AcademicSearchService service = new AcademicSearchService(null, null, null);
+        AcademicSearchResultDto yearResult = result("2601.00021v1", "Year-based result",
+                "No publishedAt provided", null);
+        yearResult.setYear(2025);
+        AcademicSearchResultDto publishedResult = result("2601.00022v1", "Published result",
+                "Has a publishedAt date", "2024-01-01T00:00:00Z");
+
+        List<AcademicSearchResultDto> results = service.shapeResults(List.of(yearResult, publishedResult), "", 8);
+
+        assertEquals("2601.00021v1", results.get(0).getArxivId());
+    }
+
+    @Test
+    void shapeResultsUsesConceptsAndVenueForRelevance() {
+        AcademicSearchService service = new AcademicSearchService(null, null, null);
+        AcademicSearchResultDto venueAndConceptResult = result("2601.00031v1", "Unrelated title",
+                "Unrelated summary", "2026-01-02T00:00:00Z");
+        venueAndConceptResult.setVenue("Precision Livestock Conference");
+        venueAndConceptResult.setConcepts(List.of("Computer vision"));
+        AcademicSearchResultDto otherResult = result("2601.00032v1", "Different unrelated title",
+                "Different unrelated summary", "2026-01-01T00:00:00Z");
+
+        List<AcademicSearchResultDto> results = service.shapeResults(
+                List.of(otherResult, venueAndConceptResult), "precision livestock", 8);
+
+        assertEquals("2601.00031v1", results.get(0).getArxivId());
+    }
+
+    @Test
     void searchArxivShapesFullParsedCandidateListWithQuery() throws Exception {
         AcademicSearchService service = new AcademicSearchService();
         var clientField = AcademicSearchService.class.getDeclaredField("httpClient");
@@ -242,12 +384,9 @@ class AcademicSearchServiceTest {
         assertTrue(results.isEmpty());
     }
 
-    private HttpClient mockFailingClient() {
+    private HttpClient mockFailingClient() throws Exception {
         HttpClient client = mock(HttpClient.class);
-        try {
-            doThrow(new RuntimeException("boom")).when(client).send(any(), any());
-        } catch (Exception ignored) {
-        }
+        doThrow(new RuntimeException("boom")).when(client).send(any(), any());
         return client;
     }
 
@@ -295,6 +434,15 @@ class AcademicSearchServiceTest {
         dto.setSummary(summary);
         dto.setPublishedAt(publishedAt);
         dto.setUrl("https://arxiv.org/abs/" + arxivId);
+        return dto;
+    }
+
+    private AcademicSearchResultDto doiResult(String doi, String title, String publishedAt) {
+        AcademicSearchResultDto dto = new AcademicSearchResultDto();
+        dto.setDoi(doi);
+        dto.setTitle(title);
+        dto.setPublishedAt(publishedAt);
+        dto.setUrl("https://example.org/" + title.replace(' ', '-').toLowerCase());
         return dto;
     }
 }

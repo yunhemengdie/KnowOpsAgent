@@ -25,7 +25,7 @@ class AcademicSearchSkillWiringTest {
     }
 
     @Test
-    void academicSkillDescribesV11DemoBehavior() throws Exception {
+    void academicSkillDescribesV12MultiSourceBehavior() throws Exception {
         try (InputStream inputStream = getClass().getClassLoader()
                 .getResourceAsStream("skills/academic-search/SKILL.md")) {
             assertNotNull(inputStream);
@@ -33,8 +33,12 @@ class AcademicSearchSkillWiringTest {
 
             assertTrue(text.contains("5-8"));
             assertTrue(text.contains("last 5 years"));
+            assertTrue(text.contains("relevance first, then recency, then source priority"));
             assertTrue(text.contains("Authors if available"));
-            assertTrue(text.contains("arXiv categories"));
+            assertTrue(text.toLowerCase(Locale.ROOT).contains("categories or concepts"));
+            assertTrue(text.contains("configured academic metadata sources"));
+            assertTrue(text.contains("arXiv"));
+            assertTrue(text.contains("OpenAlex"));
             assertTrue(text.toLowerCase(Locale.ROOT).contains("ask at most one clarifying question"));
             assertTrue(text.contains("Do not claim to have read the full PDF"));
         }
