@@ -8,14 +8,19 @@ import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.yun.document.constant.DocumentStatus;
 import org.yun.document.entity.KnowledgeDocument;
+import org.yun.document.event.DocumentChunkedEvent;
 import org.yun.document.event.DocumentConvertedEvent;
 import org.yun.document.service.KnowledgeDocumentService;
 import org.yun.document.service.KnowledgeSegmentService;
+import org.yun.dto.DocumentChunk;
 import org.yun.service.DocumentChunkService;
 import org.yun.service.FileStorageService;
 import org.yun.service.VectorEmbeddingService;
 import org.yun.service.VectorIndexService;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,15 +83,63 @@ class DocumentProcessServiceImplAcademicPdfTest {
         DocumentProcessServiceImpl service = spy(newService(mock(KnowledgeDocumentService.class)));
         String markdown = "# Paper";
         doNothing().when(service).completePdfParsing(42L, markdown, false);
-        doReturn(3).when(service).split(42L);
+        doReturn(3).when(service).split(42L, false);
         doReturn(true).when(service).embedAndStore(42L);
 
         service.completePdfParsingAndIndex(42L, markdown);
 
         InOrder inOrder = inOrder(service);
         inOrder.verify(service).completePdfParsing(42L, markdown, false);
-        inOrder.verify(service).split(42L);
+        inOrder.verify(service).split(42L, false);
         inOrder.verify(service).embedAndStore(42L);
+    }
+
+    @Test
+    void splitPublishesChunkedEventWhenPublishEventIsTrue() throws Exception {
+        KnowledgeDocumentService documentService = mock(KnowledgeDocumentService.class);
+        KnowledgeSegmentService segmentService = mock(KnowledgeSegmentService.class);
+        DocumentChunkService chunkService = mock(DocumentChunkService.class);
+        VectorIndexService vectorIndexService = mock(VectorIndexService.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        DocumentProcessServiceImpl service = newService(
+                documentService, segmentService, chunkService, vectorIndexService, eventPublisher);
+        KnowledgeDocument document = convertedDocumentWithLocalMarkdown(42L);
+        when(documentService.getById(42L)).thenReturn(document);
+        when(chunkService.chunkDocument("# Paper", "https://example.com/Paper.pdf"))
+                .thenReturn(List.of(chunk("chunk-1", "# Paper")));
+        when(vectorIndexService.normalizeSource("https://example.com/Paper.pdf"))
+                .thenReturn("https://example.com/Paper.pdf");
+
+        int segmentCount = service.split(42L, true);
+
+        assertEquals(1, segmentCount);
+        ArgumentCaptor<DocumentChunkedEvent> eventCaptor = ArgumentCaptor.forClass(DocumentChunkedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        DocumentChunkedEvent event = eventCaptor.getValue();
+        assertEquals(42L, event.getDocumentId());
+        assertEquals(1, event.getSegmentCount());
+    }
+
+    @Test
+    void splitSkipsChunkedEventWhenPublishEventIsFalse() throws Exception {
+        KnowledgeDocumentService documentService = mock(KnowledgeDocumentService.class);
+        KnowledgeSegmentService segmentService = mock(KnowledgeSegmentService.class);
+        DocumentChunkService chunkService = mock(DocumentChunkService.class);
+        VectorIndexService vectorIndexService = mock(VectorIndexService.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        DocumentProcessServiceImpl service = newService(
+                documentService, segmentService, chunkService, vectorIndexService, eventPublisher);
+        KnowledgeDocument document = convertedDocumentWithLocalMarkdown(42L);
+        when(documentService.getById(42L)).thenReturn(document);
+        when(chunkService.chunkDocument("# Paper", "https://example.com/Paper.pdf"))
+                .thenReturn(List.of(chunk("chunk-1", "# Paper")));
+        when(vectorIndexService.normalizeSource("https://example.com/Paper.pdf"))
+                .thenReturn("https://example.com/Paper.pdf");
+
+        int segmentCount = service.split(42L, false);
+
+        assertEquals(1, segmentCount);
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -203,6 +256,22 @@ class DocumentProcessServiceImplAcademicPdfTest {
         );
     }
 
+    private DocumentProcessServiceImpl newService(KnowledgeDocumentService documentService,
+                                                  KnowledgeSegmentService segmentService,
+                                                  DocumentChunkService chunkService,
+                                                  VectorIndexService vectorIndexService,
+                                                  ApplicationEventPublisher eventPublisher) {
+        return new DocumentProcessServiceImpl(
+                documentService,
+                segmentService,
+                chunkService,
+                mock(VectorEmbeddingService.class),
+                vectorIndexService,
+                eventPublisher,
+                mock(FileStorageService.class)
+        );
+    }
+
     private Map<String, Object> parseExtension(String extension) throws Exception {
         return OBJECT_MAPPER.readValue(extension, new TypeReference<>() {});
     }
@@ -214,5 +283,23 @@ class DocumentProcessServiceImplAcademicPdfTest {
         document.setConversationId("conversation-1");
         document.setStatus(DocumentStatus.UPLOADED);
         return document;
+    }
+
+    private KnowledgeDocument convertedDocumentWithLocalMarkdown(Long docId) throws Exception {
+        Path markdownPath = Files.createTempFile("paper-", ".md");
+        Files.writeString(markdownPath, "# Paper");
+
+        KnowledgeDocument document = document(docId);
+        document.setStatus(DocumentStatus.CONVERTED);
+        document.setDocUrl("https://example.com/Paper.pdf");
+        document.setConvertedDocUrl(markdownPath.toString());
+        return document;
+    }
+
+    private DocumentChunk chunk(String chunkId, String content) {
+        DocumentChunk chunk = new DocumentChunk(content, 0, content.length(), 0);
+        chunk.setChunkId(chunkId);
+        chunk.setSkipEmbedding(0);
+        return chunk;
     }
 }

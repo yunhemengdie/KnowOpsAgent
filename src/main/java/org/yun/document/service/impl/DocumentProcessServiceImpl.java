@@ -373,13 +373,17 @@ public class DocumentProcessServiceImpl implements DocumentProcessService {
     @Transactional
     public void completePdfParsingAndIndex(Long documentId, String markdownContent) {
         completePdfParsing(documentId, markdownContent, false);
-        split(documentId);
+        split(documentId, false);
         embedAndStore(documentId);
     }
 
     @Override
     @Transactional
     public int split(Long documentId) {
+        return split(documentId, true);
+    }
+
+    int split(Long documentId, boolean publishEvent) {
         KnowledgeDocument document = knowledgeDocumentService.getById(documentId);
         if (document == null) {
             throw new IllegalArgumentException("文档不存在: " + documentId);
@@ -433,7 +437,9 @@ public class DocumentProcessServiceImpl implements DocumentProcessService {
 
         document.setStatus(DocumentStatus.CHUNKED);
         knowledgeDocumentService.updateById(document);
-        eventPublisher.publishEvent(new DocumentChunkedEvent(this, document.getDocId(), segments.size()));
+        if (publishEvent) {
+            eventPublisher.publishEvent(new DocumentChunkedEvent(this, document.getDocId(), segments.size()));
+        }
         return segments.size();
     }
 
