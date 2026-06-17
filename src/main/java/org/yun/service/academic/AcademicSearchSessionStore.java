@@ -21,7 +21,12 @@ public class AcademicSearchSessionStore {
             return;
         }
 
-        latestResults.put(key, List.copyOf(results));
+        List<AcademicSearchResultDto> copies = new ArrayList<>(results.size());
+        for (AcademicSearchResultDto result : results) {
+            copies.add(copyResult(result));
+        }
+
+        latestResults.put(key, List.copyOf(copies));
     }
 
     public List<AcademicSearchResultDto> get(String conversationId) {
@@ -35,7 +40,12 @@ public class AcademicSearchSessionStore {
             return List.of();
         }
 
-        return new ArrayList<>(stored);
+        List<AcademicSearchResultDto> copies = new ArrayList<>(stored.size());
+        for (AcademicSearchResultDto result : stored) {
+            copies.add(copyResult(result));
+        }
+
+        return copies;
     }
 
     public AcademicSearchResultDto select(String conversationId, int oneBasedIndex) {
@@ -59,5 +69,26 @@ public class AcademicSearchSessionStore {
 
         String trimmed = conversationId.trim();
         return trimmed.isBlank() ? null : trimmed;
+    }
+
+    private AcademicSearchResultDto copyResult(AcademicSearchResultDto source) {
+        AcademicSearchResultDto copy = new AcademicSearchResultDto();
+        copy.setSource(source.getSource());
+        copy.setTitle(source.getTitle());
+        copy.setUrl(source.getUrl());
+        copy.setPdfUrl(source.getPdfUrl());
+        copy.setSummary(source.getSummary());
+        copy.setPublishedAt(source.getPublishedAt());
+        copy.setUpdatedAt(source.getUpdatedAt());
+        copy.setArxivId(source.getArxivId());
+        copy.setAuthors(source.getAuthors() == null ? null : List.copyOf(source.getAuthors()));
+        copy.setCategories(source.getCategories() == null ? null : List.copyOf(source.getCategories()));
+        copy.setDoi(source.getDoi());
+        copy.setYear(source.getYear());
+        copy.setVenue(source.getVenue());
+        copy.setSourceId(source.getSourceId());
+        copy.setCitationCount(source.getCitationCount());
+        copy.setConcepts(source.getConcepts() == null ? null : List.copyOf(source.getConcepts()));
+        return copy;
     }
 }
