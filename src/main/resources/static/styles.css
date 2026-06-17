@@ -489,6 +489,22 @@ body {
     margin-bottom: 4px;
 }
 
+.academic-read-btn {
+    margin-left: 8px;
+    padding: 3px 8px;
+    border: 1px solid #b8d4ff;
+    background: #e8f1ff;
+    color: #174ea6;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.academic-read-btn:hover {
+    background: #d7e8ff;
+}
+
 .message-content code {
     background: #f1f3f4;
     padding: 2px 6px;

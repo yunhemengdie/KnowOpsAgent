@@ -94,6 +94,68 @@ class KnowOpsAgentApp {
         }
     }
 
+    decorateAcademicSearchResults(container) {
+        if (!container) return;
+        const orderedItems = container.querySelectorAll('ol > li');
+        orderedItems.forEach((item, index) => {
+            if (item.querySelector('.academic-read-btn')) return;
+            if (!this.looksLikeAcademicPaperItem(item)) return;
+
+            const button = document.createElement('button');
+            button.className = 'academic-read-btn';
+            button.type = 'button';
+            button.textContent = '精读';
+            button.title = `精读第 ${index + 1} 篇`;
+            button.addEventListener('click', () => this.readAcademicPaper(index + 1));
+            item.appendChild(button);
+        });
+    }
+
+    looksLikeAcademicPaperItem(item) {
+        const text = (item.textContent || '').toLowerCase();
+        if (text.includes('arxiv') || text.includes('openalex') || text.includes('doi')) {
+            return true;
+        }
+        return Array.from(item.querySelectorAll('a')).some(link => {
+            const href = (link.getAttribute('href') || '').toLowerCase();
+            return href.includes('arxiv.org') || href.includes('openalex.org') || href.includes('doi.org');
+        });
+    }
+
+    async readAcademicPaper(index) {
+        if (!this.sessionId) {
+            this.showNotification('请先完成一次论文搜索，再选择精读。', 'error');
+            return;
+        }
+        const loadingMessage = this.addLoadingMessage(`正在精读第 ${index} 篇...`);
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/academic/papers/read`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ conversationId: this.sessionId, index })
+            });
+            const payload = await response.json();
+            if (payload.code !== 200) {
+                throw new Error(payload.message || '精读失败');
+            }
+            const markdown = this.renderAcademicReadingResult(payload.data || {});
+            this.updateLoadingMessage(loadingMessage, markdown, []);
+        } catch (error) {
+            this.updateLoadingMessage(loadingMessage, '精读失败：' + error.message, []);
+        }
+    }
+
+    renderAcademicReadingResult(result) {
+        const stages = (result.stageMessages || []).map(stage => `- ${stage}`).join('\n');
+        if (result.status === 'READY') {
+            return `### 论文精读已完成\n\n${stages}\n\n#### 阅读卡片素材\n\n${result.evidenceMarkdown || ''}`;
+        }
+        if (result.status === 'ABSTRACT_ONLY') {
+            return `### 暂不能全文精读\n\n${stages}\n\n${result.downgradeNote || ''}`;
+        }
+        return `### 精读失败，可重试\n\n${stages}\n\n${result.errorMessage || ''}\n\n${result.downgradeNote || ''}`;
+    }
+
     // 初始化DOM元素
     initializeElements() {
         // 侧边栏元素
@@ -934,6 +996,7 @@ class KnowOpsAgentApp {
             messageContent.innerHTML = this.renderMarkdown(content);
             // 高亮代码块
             this.highlightCodeBlocks(messageContent);
+            this.decorateAcademicSearchResults(messageContent);
         } else {
             // 用户消息或流式消息使用纯文本
             messageContent.textContent = content;
@@ -1065,6 +1128,30 @@ class KnowOpsAgentApp {
 
         return messageDiv;
     }
+
+    updateLoadingMessage(messageElement, content, references = []) {
+        if (!messageElement) {
+            this.addMessage('assistant', content, false, true, references);
+            return;
+        }
+        const messageContent = messageElement.querySelector('.message-content');
+        if (messageContent) {
+            messageContent.classList.remove('loading-message-content');
+            messageContent.innerHTML = this.renderMarkdown(content);
+            this.highlightCodeBlocks(messageContent);
+            this.decorateAcademicSearchResults(messageContent);
+        }
+        this.renderReferences(messageElement, references);
+        if (content) {
+            this.currentChatHistory.push({
+                type: 'assistant',
+                content: content,
+                references: references || [],
+                timestamp: new Date().toISOString()
+            });
+        }
+        this.scrollToBottom();
+    }
     
     // 检查并设置居中样式
     checkAndSetCentered() {
@@ -1094,6 +1181,7 @@ class KnowOpsAgentApp {
                 messageContent.innerHTML = this.renderMarkdown(fullResponse);
                 // 高亮代码块
                 this.highlightCodeBlocks(messageContent);
+                this.decorateAcademicSearchResults(messageContent);
             }
             this.renderReferences(assistantMessageElement, references);
         }
@@ -1599,6 +1687,7 @@ class KnowOpsAgentApp {
         console.log('innerHTML 已设置');
         // 高亮代码块
         this.highlightCodeBlocks(messageContent);
+        this.decorateAcademicSearchResults(messageContent);
         console.log('代码块高亮完成');
         
         // 保存到历史记录
@@ -1672,6 +1761,7 @@ class KnowOpsAgentApp {
         messageContent.innerHTML = this.renderMarkdown(response);
         // 高亮代码块
         this.highlightCodeBlocks(messageContent);
+        this.decorateAcademicSearchResults(messageContent);
         messageContentWrapper.appendChild(messageContent);
         messageDiv.appendChild(messageContentWrapper);
         
