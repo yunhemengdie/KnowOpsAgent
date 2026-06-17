@@ -515,7 +515,7 @@ public class ChatService {
                                        RewriteContext rewriteContext,
                                        boolean evaluationMode,
                                        String conversationId) {
-        SkillsAgentHook skillsHook = buildSkillsHook();
+        SkillsAgentHook skillsHook = buildSkillsHook(conversationId);
         return ReactAgent.builder()
                 .name("intelligent_assistant")
                 .model(chatModel)
@@ -527,14 +527,21 @@ public class ChatService {
     }
 
     SkillsAgentHook buildSkillsHook() {
+        return buildSkillsHook(null);
+    }
+
+    SkillsAgentHook buildSkillsHook(String conversationId) {
         ClasspathSkillRegistry skillRegistry = ClasspathSkillRegistry.builder()
                 .classpathPath(skillsClasspathPath)
                 .basePath("skills")
                 .autoLoad(true)
                 .build();
 
+        AcademicSearchTools scopedAcademicTools = conversationId == null || conversationId.isBlank()
+                ? academicSearchTools
+                : academicSearchTools.scopedToConversation(conversationId);
         ToolCallback[] academicToolCallbacks = MethodToolCallbackProvider.builder()
-                .toolObjects(academicSearchTools)
+                .toolObjects(scopedAcademicTools)
                 .build()
                 .getToolCallbacks();
 

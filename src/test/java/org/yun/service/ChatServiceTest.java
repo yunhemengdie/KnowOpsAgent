@@ -108,6 +108,21 @@ class ChatServiceTest {
     }
 
     @Test
+    void academicSearchToolsAreBoundToConversationInSkillsHook() {
+        ChatService service = new ChatService();
+        AcademicSearchTools tools = mock(AcademicSearchTools.class);
+        AcademicSearchTools scoped = mock(AcademicSearchTools.class);
+        org.mockito.Mockito.when(tools.scopedToConversation("conversation-1")).thenReturn(scoped);
+        ReflectionTestUtils.setField(service, "academicSearchTools", tools);
+        ReflectionTestUtils.setField(service, "skillsClasspathPath", "skills");
+
+        var hook = service.buildSkillsHook("conversation-1");
+
+        assertNotNull(hook);
+        verify(tools).scopedToConversation("conversation-1");
+    }
+
+    @Test
     void academicSearchToolIsNotRegisteredAsAlwaysOnMethodTool() {
         ChatService service = new ChatService();
         ReflectionTestUtils.setField(service, "academicSearchTools",
