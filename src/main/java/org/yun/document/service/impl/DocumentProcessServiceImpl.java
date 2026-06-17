@@ -231,6 +231,43 @@ public class DocumentProcessServiceImpl implements DocumentProcessService {
 
     @Override
     @Transactional
+    public KnowledgeDocument registerRemotePdf(String conversationId,
+                                               String externalId,
+                                               String title,
+                                               String pdfUrl,
+                                               Map<String, Object> metadata) {
+        if (conversationId == null || conversationId.isBlank()) {
+            throw new IllegalArgumentException("conversationId 不能为空");
+        }
+        if (pdfUrl == null || pdfUrl.isBlank()) {
+            throw new IllegalArgumentException("pdfUrl 不能为空");
+        }
+
+        Map<String, Object> extension = new HashMap<>();
+        if (metadata != null) {
+            extension.putAll(metadata);
+        }
+        extension.put("contentType", "application/pdf");
+        extension.put("fileType", "pdf");
+        extension.put("parseMethod", "mineru-cloud");
+        extension.put("origin", "academic-search");
+        extension.put("externalId", externalId == null ? "" : externalId);
+
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setDocTitle(sanitizeAcademicPdfTitle(title, externalId));
+        document.setStatus(DocumentStatus.UPLOADED);
+        document.setConversationId(conversationId.trim());
+        document.setDocUrl(pdfUrl.trim());
+        document.setExtension(toJson(extension));
+        knowledgeDocumentService.save(document);
+
+        logger.info("远程学术 PDF 注册: title={}, docId={}, conversationId={}, pdfUrl={}",
+                document.getDocTitle(), document.getDocId(), document.getConversationId(), document.getDocUrl());
+        return document;
+    }
+
+    @Override
+    @Transactional
     public KnowledgeDocument uploadFromText(String fileName, String textContent, String conversationId) {
         if (fileName == null || fileName.isBlank()) {
             throw new IllegalArgumentException("文件名不能为空");
@@ -296,6 +333,12 @@ public class DocumentProcessServiceImpl implements DocumentProcessService {
     @Override
     @Transactional
     public void completePdfParsing(Long documentId, String markdownContent) {
+        completePdfParsing(documentId, markdownContent, true);
+    }
+
+    @Override
+    @Transactional
+    public void completePdfParsing(Long documentId, String markdownContent, boolean publishEvent) {
         KnowledgeDocument document = knowledgeDocumentService.getById(documentId);
         if (document == null) {
             throw new IllegalArgumentException("文档不存在: " + documentId);
@@ -321,7 +364,17 @@ public class DocumentProcessServiceImpl implements DocumentProcessService {
 
         logger.info("PDF 解析完成: docId={}, convertedUrl={}", documentId, convertedUrl);
 
-        eventPublisher.publishEvent(new DocumentConvertedEvent(this, documentId));
+        if (publishEvent) {
+            eventPublisher.publishEvent(new DocumentConvertedEvent(this, documentId));
+        }
+    }
+
+    @Override
+    @Transactional
+    public void completePdfParsingAndIndex(Long documentId, String markdownContent) {
+        completePdfParsing(documentId, markdownContent, false);
+        split(documentId);
+        embedAndStore(documentId);
     }
 
     @Override
@@ -595,6 +648,30 @@ public class DocumentProcessServiceImpl implements DocumentProcessService {
     private String extensionOf(String fileName) {
         int dotIndex = fileName == null ? -1 : fileName.lastIndexOf('.');
         return dotIndex > -1 ? fileName.substring(dotIndex) : "";
+    }
+
+    private String sanitizeAcademicPdfTitle(String title, String externalId) {
+        String rawTitle = title;
+        if (rawTitle == null || rawTitle.isBlank()) {
+            rawTitle = externalId;
+        }
+        if (rawTitle == null || rawTitle.isBlank()) {
+            rawTitle = "academic-paper";
+        }
+
+        String sanitized = rawTitle.replaceAll("[\\\\/:*?\"<>|]", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (sanitized.isBlank()) {
+            sanitized = "academic-paper";
+        }
+        if (sanitized.length() > 120) {
+            sanitized = sanitized.substring(0, 120).trim();
+        }
+        if (!sanitized.toLowerCase().endsWith(".pdf")) {
+            sanitized = sanitized + ".pdf";
+        }
+        return sanitized;
     }
 
     private Map<String, Object> parseExtension(String extension) {

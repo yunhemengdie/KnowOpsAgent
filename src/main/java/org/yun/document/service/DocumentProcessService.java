@@ -5,6 +5,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 public interface DocumentProcessService {
 
@@ -27,6 +28,12 @@ public interface DocumentProcessService {
      */
     KnowledgeDocument uploadPdfByUrl(String pdfUrl, String title, String conversationId);
 
+    KnowledgeDocument registerRemotePdf(String conversationId,
+                                        String externalId,
+                                        String title,
+                                        String pdfUrl,
+                                        Map<String, Object> metadata);
+
     /**
      * 从纯文本内容创建文档并关联到指定会话（用于论文推送等场景，无需物理文件）。
      * @param fileName 虚拟文件名（含扩展名，如 "paper.md"）
@@ -39,6 +46,10 @@ public interface DocumentProcessService {
      * PDF 解析完成后的回调：保存 Markdown 到 MinIO，更新文档状态为 CONVERTED。
      */
     void completePdfParsing(Long documentId, String markdownContent);
+
+    void completePdfParsing(Long documentId, String markdownContent, boolean publishEvent);
+
+    void completePdfParsingAndIndex(Long documentId, String markdownContent);
 
     int split(Long documentId);
 
