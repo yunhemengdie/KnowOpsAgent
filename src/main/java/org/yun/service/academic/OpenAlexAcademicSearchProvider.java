@@ -112,6 +112,7 @@ public class OpenAlexAcademicSearchProvider implements AcademicSearchProvider {
         String doi = normalizeDoi(text(work, "doi"));
         JsonNode primaryLocation = work.path("primary_location");
         String landingPageUrl = text(primaryLocation, "landing_page_url");
+        String pdfUrl = openAccessPdfUrl(work);
 
         AcademicSearchResultDto dto = new AcademicSearchResultDto();
         dto.setSource(SOURCE);
@@ -119,6 +120,7 @@ public class OpenAlexAcademicSearchProvider implements AcademicSearchProvider {
         dto.setDoi(blankToNull(doi));
         dto.setTitle(title);
         dto.setUrl(firstNonBlank(landingPageUrl, doiUrl(doi), id));
+        dto.setPdfUrl(blankToNull(pdfUrl));
         dto.setPublishedAt(blankToNull(text(work, "publication_date")));
         dto.setYear(integer(work, "publication_year"));
         dto.setCitationCount(integer(work, "cited_by_count"));
@@ -127,6 +129,48 @@ public class OpenAlexAcademicSearchProvider implements AcademicSearchProvider {
         dto.setConcepts(conceptNames(work.path("concepts")));
         dto.setSummary(blankToNull(reconstructAbstract(work.path("abstract_inverted_index"))));
         return dto;
+    }
+
+    private static String openAccessPdfUrl(JsonNode work) {
+        String bestOpenAccessPdf = openAccessPdfUrlFromLocation(work.path("best_oa_location"));
+        if (!bestOpenAccessPdf.isBlank()) {
+            return bestOpenAccessPdf;
+        }
+
+        String primaryOpenAccessPdf = openAccessPdfUrlFromLocation(work.path("primary_location"));
+        if (!primaryOpenAccessPdf.isBlank()) {
+            return primaryOpenAccessPdf;
+        }
+
+        JsonNode locations = work.path("locations");
+        if (locations.isArray()) {
+            for (JsonNode location : locations) {
+                String pdfUrl = openAccessPdfUrlFromLocation(location);
+                if (!pdfUrl.isBlank()) {
+                    return pdfUrl;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String openAccessPdfUrlFromLocation(JsonNode location) {
+        if (!location.path("is_oa").asBoolean(false)) {
+            return "";
+        }
+        String pdfUrl = text(location, "pdf_url");
+        if (!isHttpUrl(pdfUrl)) {
+            return "";
+        }
+        return pdfUrl;
+    }
+
+    private static boolean isHttpUrl(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String normalized = value.toLowerCase(Locale.ROOT);
+        return normalized.startsWith("https://") || normalized.startsWith("http://");
     }
 
     private String buildWorksUrl(String query) {

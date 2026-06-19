@@ -36,18 +36,18 @@ public class AcademicPaperReadingService {
         List<String> stages = new ArrayList<>();
         stages.add("已选择第 " + oneBasedIndex + " 篇：" + safe(selected.getTitle()));
 
-        if (!isSupportedArxivPdf(selected)) {
-            stages.add("未找到可自动精读的 arXiv PDF 链接");
+        if (!isSupportedReadablePdf(selected)) {
+            stages.add("未找到可自动精读的 arXiv PDF 或 OpenAlex 开放 PDF 链接");
             result.setStatus("ABSTRACT_ONLY");
             result.setFullTextRead(false);
             result.setRetryable(false);
-            result.setDowngradeNote("v1.3 仅支持 arXiv PDF 全文精读；当前只能基于标题、摘要和元数据回答。");
+            result.setDowngradeNote("v1.4 支持 arXiv PDF 与 OpenAlex 明确提供的开放 PDF 全文精读；当前只能基于标题、摘要和元数据回答。");
             result.setStageMessages(stages);
             return result;
         }
 
         try {
-            stages.add("正在提交 arXiv PDF 到 MinerU");
+            stages.add("正在提交开放 PDF 到 MinerU");
             KnowledgeDocument document = documentProcessService.registerRemotePdf(
                     conversationId,
                     academicExternalId(selected),
@@ -92,7 +92,7 @@ public class AcademicPaperReadingService {
         return result;
     }
 
-    private boolean isSupportedArxivPdf(AcademicSearchResultDto selected) {
+    private boolean isSupportedReadablePdf(AcademicSearchResultDto selected) {
         String pdfUrl = selected.getPdfUrl();
         if (pdfUrl == null || pdfUrl.isBlank()) {
             return false;
@@ -103,7 +103,8 @@ public class AcademicPaperReadingService {
         String normalizedPdfUrl = pdfUrl.toLowerCase(Locale.ROOT);
         return "arxiv".equals(source)
                 || normalizedPdfUrl.contains("arxiv.org/pdf/")
-                || url.contains("arxiv.org/abs/");
+                || url.contains("arxiv.org/abs/")
+                || "openalex".equals(source);
     }
 
     private Map<String, Object> metadata(AcademicSearchResultDto selected) {

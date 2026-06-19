@@ -44,7 +44,7 @@ class AcademicPaperReadingServiceTest {
         assertEquals("READY", result.getStatus());
         assertEquals(42L, result.getDocumentId());
         assertEquals("Smart Livestock Vision", result.getTitle());
-        assertTrue(result.getStageMessages().contains("正在提交 arXiv PDF 到 MinerU"));
+        assertTrue(result.getStageMessages().contains("正在提交开放 PDF 到 MinerU"));
         assertTrue(result.getEvidenceMarkdown().contains("Abstract"));
         assertTrue(result.getEvidenceMarkdown().contains("Method"));
         assertFalse(result.isRetryable());
@@ -65,8 +65,39 @@ class AcademicPaperReadingServiceTest {
         AcademicPaperReadingResultDto result = service.readFromLastSearch("conversation-1", 1);
 
         assertEquals("ABSTRACT_ONLY", result.getStatus());
-        assertTrue(result.getDowngradeNote().contains("v1.3 仅支持 arXiv PDF"));
+        assertTrue(result.getDowngradeNote().contains("v1.4 支持 arXiv PDF 与 OpenAlex 明确提供的开放 PDF"));
         assertFalse(result.isFullTextRead());
+    }
+
+    @Test
+    void readsSelectedOpenAlexPaperWhenOpenAccessPdfUrlExists() throws Exception {
+        AcademicSearchSessionStore store = new AcademicSearchSessionStore();
+        AcademicSearchResultDto paper = paper("W123", "OpenAlex OA Vision Paper",
+                "https://example.org/open-access.pdf");
+        paper.setSource("OpenAlex");
+        paper.setArxivId(null);
+        paper.setSourceId("https://openalex.org/W123");
+        paper.setUrl("https://openalex.org/W123");
+        store.save("conversation-1", List.of(paper));
+
+        DocumentProcessService documentProcessService = mock(DocumentProcessService.class);
+        PdfParseService pdfParseService = mock(PdfParseService.class);
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setDocId(84L);
+        when(documentProcessService.registerRemotePdf(eq("conversation-1"), eq("https://openalex.org/W123"),
+                eq("OpenAlex OA Vision Paper"), eq("https://example.org/open-access.pdf"), any()))
+                .thenReturn(document);
+        when(pdfParseService.parsePdfToMarkdown("https://example.org/open-access.pdf", 84L, "conversation-1"))
+                .thenReturn("# Abstract\nOpen access paper content.");
+
+        AcademicPaperReadingService service = new AcademicPaperReadingService(store, documentProcessService, pdfParseService);
+
+        AcademicPaperReadingResultDto result = service.readFromLastSearch("conversation-1", 1);
+
+        assertEquals("READY", result.getStatus());
+        assertTrue(result.isFullTextRead());
+        assertEquals(84L, result.getDocumentId());
+        verify(documentProcessService).completePdfParsingAndIndex(84L, "# Abstract\nOpen access paper content.");
     }
 
     @Test

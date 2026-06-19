@@ -144,6 +144,64 @@ class OpenAlexAcademicSearchProviderTest {
     }
 
     @Test
+    void mapsBestOpenAccessPdfUrlToPdfUrl() throws Exception {
+        HttpClient client = mockClient(200, """
+                {
+                  "results": [
+                    {
+                      "id": "https://openalex.org/W123",
+                      "display_name": "Open Access Vision Paper",
+                      "primary_location": {
+                        "landing_page_url": "https://example.org/landing"
+                      },
+                      "best_oa_location": {
+                        "is_oa": true,
+                        "pdf_url": "https://example.org/open-access.pdf"
+                      }
+                    }
+                  ]
+                }
+                """);
+        OpenAlexAcademicSearchProvider provider = provider(client, true, "key-123");
+
+        List<AcademicSearchResultDto> results = provider.search("animal vision", 8);
+
+        assertEquals(1, results.size());
+        assertEquals("https://example.org/open-access.pdf", results.get(0).getPdfUrl());
+    }
+
+    @Test
+    void ignoresNonOpenAccessPdfUrl() throws Exception {
+        HttpClient client = mockClient(200, """
+                {
+                  "results": [
+                    {
+                      "id": "https://openalex.org/W123",
+                      "display_name": "Closed Access Vision Paper",
+                      "primary_location": {
+                        "is_oa": false,
+                        "landing_page_url": "https://example.org/landing",
+                        "pdf_url": "https://example.org/closed.pdf"
+                      },
+                      "locations": [
+                        {
+                          "is_oa": false,
+                          "pdf_url": "https://example.org/also-closed.pdf"
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """);
+        OpenAlexAcademicSearchProvider provider = provider(client, true, "key-123");
+
+        List<AcademicSearchResultDto> results = provider.search("animal vision", 8);
+
+        assertEquals(1, results.size());
+        assertEquals(null, results.get(0).getPdfUrl());
+    }
+
+    @Test
     void sendsApiKeyAndQueryToOpenAlex() throws Exception {
         HttpClient client = mockClient(200, "{\"results\":[]}");
         OpenAlexAcademicSearchProvider provider = provider(client, true, "key-123");
