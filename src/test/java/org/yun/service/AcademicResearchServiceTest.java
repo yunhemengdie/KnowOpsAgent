@@ -137,6 +137,7 @@ class AcademicResearchServiceTest {
         assertTrue(prompt.contains("LLM agents for AIOps"));
         assertTrue(prompt.contains("Only read papers selected by number"));
         assertTrue(prompt.contains("fullTextRead=true"));
+        assertTrue(prompt.contains("abstract-level/limited evidence"));
     }
 
     @Test
@@ -199,6 +200,27 @@ class AcademicResearchServiceTest {
     }
 
     @Test
+    void extractResponseFromMalformedControlJsonReturnsFailedWithoutRawJson() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+
+        AcademicResearchResponse response = service.extractResponseFromText(
+                "conversation-1",
+                """
+                {
+                  "decision": "FINISH",
+                  "status": "COMPLETED",
+                  "finalReport": "# Related Work",
+                """);
+
+        assertEquals(AcademicResearchResponse.Status.FAILED, response.getStatus());
+        assertFalse(response.getMessage().contains("\"decision\""));
+        assertFalse(response.getMessage().contains("FINISH"));
+        assertTrue(response.getMessage().contains("无法解析")
+                || response.getMessage().contains("缺少 finalReport")
+                || response.getMessage().contains("控制信息"));
+    }
+
+    @Test
     void extractAcademicResearchResponseFallsBackWhenCriticAssistantMessageIsBlank() {
         AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
         AcademicResearchRequest request = new AcademicResearchRequest();
@@ -223,5 +245,34 @@ class AcademicResearchServiceTest {
         assertEquals(2, response.getCandidateCount());
         assertEquals(List.of(1), response.getReadPaperIndexes());
         assertTrue(response.getMessage().contains("来自 synthesis 的最终报告"));
+    }
+
+    @Test
+    void extractAcademicResearchResponsePrefersStructuredFinalReportOverPlainCriticFeedback() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+        AcademicResearchRequest request = new AcademicResearchRequest();
+        request.setConversationId("conversation-1");
+        request.setMessage("帮我做 related work");
+        OverAllState state = new OverAllState(Map.of(
+                "critic", "Critic feedback: revise overclaims",
+                "synthesis", """
+                        {
+                          "status": "COMPLETED",
+                          "candidateCount": 1,
+                          "readPaperIndexes": [1],
+                          "warnings": [],
+                          "finalReport": "# Related Work\\n\\n来自 synthesis 的正式报告。"
+                        }
+                        """
+        ));
+
+        AcademicResearchResponse response = service.extractAcademicResearchResponse(request, state);
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertEquals(1, response.getCandidateCount());
+        assertEquals(List.of(1), response.getReadPaperIndexes());
+        assertTrue(response.getMessage().contains("# Related Work"));
+        assertTrue(response.getMessage().contains("来自 synthesis 的正式报告"));
+        assertFalse(response.getMessage().contains("Critic feedback"));
     }
 }

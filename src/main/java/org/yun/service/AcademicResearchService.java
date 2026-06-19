@@ -202,7 +202,7 @@ public class AcademicResearchService {
                 2. 搜索只能交给 paper_search_agent；搜索结果最多使用请求中的最大候选论文数，且不得超过 8 篇。
                 3. 如果用户尚未确认论文编号，必须输出候选论文确认提示，不得自动精读。
                 4. 如果用户已确认论文编号，paper_reading_agent 只能读取这些编号对应的论文。Only read papers selected by number.
-                5. synthesis_agent 只能使用已搜索结果和 fullTextRead=true 的精读证据生成内容。
+                5. synthesis_agent 只能使用已搜索结果和 fullTextRead=true 的精读证据生成内容；abstract-level/limited evidence 必须明确标注为限制。
                 6. critic_agent 必须检查是否误用未精读论文、是否遗漏 fullTextRead=false 限制、是否有编造引用。
                 7. 如证据不足或工具失败，必须诚实说明限制并给出下一步确认建议。
                 """.formatted(
@@ -216,7 +216,8 @@ public class AcademicResearchService {
 
     AcademicResearchResponse extractAcademicResearchResponse(AcademicResearchRequest request, OverAllState state) {
         logger.info("Academic research supervisor state keys: {}", state.data().keySet());
-        Optional<String> finalOutput = firstTextValue(state, "critic", "synthesis", "research_planner");
+        Optional<String> finalOutput = firstStructuredFinalReportValue(state, "critic", "synthesis", "research_planner")
+                .or(() -> firstTextValue(state, "critic", "synthesis", "research_planner"));
         if (finalOutput.isEmpty()) {
             return AcademicResearchResponse.failed(
                     request.getConversationId(),
@@ -259,24 +260,57 @@ public class AcademicResearchService {
             }
             return AcademicResearchResponse.completed(conversationId, finalReport, candidateCount, readIndexes, warnings);
         } catch (Exception e) {
-            logger.warn("Failed to parse academic research final JSON, returning raw Markdown: {}", e.getMessage());
-            return AcademicResearchResponse.completed(conversationId, rawText, 0, List.of(), List.of());
+            logger.warn("Failed to parse academic research final JSON: {}", e.getMessage());
+            return AcademicResearchResponse.failed(
+                    conversationId,
+                    "学术研究流程返回了无法解析的控制信息，未生成可展示的 finalReport。",
+                    List.of("invalid final control JSON"));
         }
+    }
+
+    private Optional<String> firstStructuredFinalReportValue(OverAllState state, String... keys) {
+        for (String key : keys) {
+            Optional<String> text = textValue(state, key);
+            if (text.isEmpty()) {
+                continue;
+            }
+            String normalizedText = stripMarkdownCodeFence(text.get().trim());
+            if (!normalizedText.startsWith("{")) {
+                continue;
+            }
+            try {
+                JsonNode root = OBJECT_MAPPER.readTree(normalizedText);
+                if (!root.path("finalReport").asText("").isBlank()) {
+                    return text;
+                }
+            } catch (Exception ignored) {
+                // Malformed control JSON is handled by extractResponseFromText if selected as the fallback output.
+            }
+        }
+        return Optional.empty();
     }
 
     private Optional<String> firstTextValue(OverAllState state, String... keys) {
         for (String key : keys) {
-            Optional<?> value = state.value(key);
-            if (value.isEmpty()) {
-                continue;
+            Optional<String> text = textValue(state, key);
+            if (text.isPresent()) {
+                return text;
             }
-            Object object = value.get();
-            if (object instanceof AssistantMessage assistantMessage && !isBlank(assistantMessage.getText())) {
-                return Optional.of(assistantMessage.getText());
-            }
-            if (object instanceof String text && !text.isBlank()) {
-                return Optional.of(text);
-            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<String> textValue(OverAllState state, String key) {
+        Optional<?> value = state.value(key);
+        if (value.isEmpty()) {
+            return Optional.empty();
+        }
+        Object object = value.get();
+        if (object instanceof AssistantMessage assistantMessage && !isBlank(assistantMessage.getText())) {
+            return Optional.of(assistantMessage.getText());
+        }
+        if (object instanceof String text && !text.isBlank()) {
+            return Optional.of(text);
         }
         return Optional.empty();
     }

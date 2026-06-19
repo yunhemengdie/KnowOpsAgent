@@ -27,6 +27,7 @@ class AcademicResearchPromptLoaderTest {
         assertTrue(prompt.contains("readAcademicPaperFromLastSearch"));
         assertTrue(prompt.contains("fullTextRead=true"));
         assertTrue(prompt.contains("Do not retry MinerU automatically"));
+        assertTrue(prompt.contains("Do not choose papers by title, DOI, arXiv ID, URL, PDF URL, keyword, or natural-language description"));
     }
 
     @Test
