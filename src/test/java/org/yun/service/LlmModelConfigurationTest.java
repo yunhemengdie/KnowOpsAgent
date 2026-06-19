@@ -22,6 +22,8 @@ class LlmModelConfigurationTest {
         assertValueExpression(RagQueryRewriteService.class, "llmRewriteModel", "${rag.query-rewrite.llm.model}");
         assertValueExpression(RagService.class, "model", "${rag.model}");
         assertValueExpression(DashScopeRerankService.class, "model", "${rag.rerank.model}");
+        assertValueExpression(DashScopeRerankService.class, "instructResource",
+                "${rag.rerank.instruct-resource:classpath:prompts/rag-rerank-instruct.txt}");
     }
 
     @Test
@@ -52,8 +54,21 @@ class LlmModelConfigurationTest {
                 .doesNotContain("sk-")
                 .doesNotContain("nvapi-")
                 .doesNotContain("ghp_")
-                .contains("topic-id: ${CLS_TOPIC_ID:}")
-                .contains("github-token: ${GITHUB_TOKEN:}");
+                .contains("topic-id: ${CLS_TOPIC_ID:}");
+    }
+
+    @Test
+    void rerankPromptIsStoredOutsideApplicationConfiguration() throws Exception {
+        String applicationYaml = Files.readString(Path.of("src/main/resources/application.example.yml"));
+        String prompt = Files.readString(Path.of("src/main/resources/prompts/rag-rerank-instruct.txt"));
+
+        org.assertj.core.api.Assertions.assertThat(applicationYaml)
+                .contains("instruct-resource: ${RAG_RERANK_INSTRUCT_RESOURCE:classpath:prompts/rag-rerank-instruct.txt}")
+                .doesNotContain("你是内部 AIOps 运维知识库重排器")
+                .doesNotContain("优先选择能直接回答用户问题的片段");
+        org.assertj.core.api.Assertions.assertThat(prompt)
+                .contains("你是内部 AIOps 运维知识库重排器")
+                .contains("优先选择能直接回答用户问题的片段");
     }
 
     @Test

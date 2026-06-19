@@ -76,11 +76,9 @@ public class LlmChatModelFactory {
         if (openAiApiKey == null || openAiApiKey.isBlank()) {
             throw new IllegalStateException("请设置 OPENAI_API_KEY 或配置 openai.api-key");
         }
-        OpenAiApi openAiApi = OpenAiApi.builder()
-                .apiKey(openAiApiKey)
-                .baseUrl(normalizedOpenAiBaseUrl())
-                .completionsPath(openAiChatCompletionsPath())
-                .build();
+        OpenAiApi openAiApi = OpenAiCompatibleApiFactory.create(openAiApiKey,
+                normalizedOpenAiBaseUrl(),
+                openAiChatCompletionsPath());
         OpenAiChatOptions options = OpenAiChatOptions.builder()
                 .model(modelName)
                 .temperature(temperature)

@@ -1,14 +1,19 @@
 package org.yun.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,10 +39,21 @@ public class DashScopeRerankService {
     @Value("${rag.rerank.endpoint:https://dashscope.aliyuncs.com/compatible-api/v1/reranks}")
     private String endpoint;
 
-    @Value("${rag.rerank.instruct:Given a web search query, retrieve relevant passages that answer the query.}")
+    @Value("${rag.rerank.instruct-resource:classpath:prompts/rag-rerank-instruct.txt}")
+    private Resource instructResource;
+
     private String instruct;
 
     private final RestClient restClient = RestClient.builder().build();
+
+    @PostConstruct
+    void loadInstruct() {
+        try {
+            this.instruct = instructResource.getContentAsString(StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            throw new UncheckedIOException("读取 rerank instruct 文件失败", e);
+        }
+    }
 
     public List<RerankResult> rerank(String query, List<String> documents, int topN) {
         if (!enabled) {

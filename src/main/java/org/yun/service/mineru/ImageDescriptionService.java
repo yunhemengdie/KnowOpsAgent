@@ -11,6 +11,7 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.yun.service.OpenAiCompatibleApiFactory;
 
 import java.net.URI;
 import java.nio.file.Files;
@@ -95,11 +96,7 @@ public class ImageDescriptionService {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("请设置 IMAGE_DESCRIPTION_API_KEY 或配置 image-description.api-key");
         }
-        OpenAiApi openAiApi = OpenAiApi.builder()
-                .apiKey(apiKey)
-                .baseUrl(normalizedBaseUrl())
-                .completionsPath(chatCompletionsPath())
-                .build();
+        OpenAiApi openAiApi = OpenAiCompatibleApiFactory.create(apiKey, normalizedBaseUrl(), chatCompletionsPath());
         OpenAiChatOptions options = OpenAiChatOptions.builder()
                 .model(model)
                 .temperature(temperature)
