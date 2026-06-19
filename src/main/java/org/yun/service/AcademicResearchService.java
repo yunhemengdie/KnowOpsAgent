@@ -271,7 +271,7 @@ public class AcademicResearchService {
                 continue;
             }
             Object object = value.get();
-            if (object instanceof AssistantMessage assistantMessage && assistantMessage.getText() != null) {
+            if (object instanceof AssistantMessage assistantMessage && !isBlank(assistantMessage.getText())) {
                 return Optional.of(assistantMessage.getText());
             }
             if (object instanceof String text && !text.isBlank()) {

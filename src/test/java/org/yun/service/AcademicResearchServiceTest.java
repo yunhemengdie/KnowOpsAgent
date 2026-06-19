@@ -1,6 +1,8 @@
 package org.yun.service;
 
+import com.alibaba.cloud.ai.graph.OverAllState;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.yun.agent.tool.AcademicPaperReadingTools;
@@ -9,6 +11,7 @@ import org.yun.dto.AcademicResearchRequest;
 import org.yun.dto.AcademicResearchResponse;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -193,5 +196,32 @@ class AcademicResearchServiceTest {
 
         assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
         assertTrue(response.getMessage().contains("普通 Markdown"));
+    }
+
+    @Test
+    void extractAcademicResearchResponseFallsBackWhenCriticAssistantMessageIsBlank() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+        AcademicResearchRequest request = new AcademicResearchRequest();
+        request.setConversationId("conversation-1");
+        request.setMessage("帮我做 related work");
+        OverAllState state = new OverAllState(Map.of(
+                "critic", new AssistantMessage("   \n\t"),
+                "synthesis", """
+                        {
+                          "status": "COMPLETED",
+                          "candidateCount": 2,
+                          "readPaperIndexes": [1],
+                          "warnings": [],
+                          "finalReport": "# Related Work\\n\\n来自 synthesis 的最终报告。"
+                        }
+                        """
+        ));
+
+        AcademicResearchResponse response = service.extractAcademicResearchResponse(request, state);
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertEquals(2, response.getCandidateCount());
+        assertEquals(List.of(1), response.getReadPaperIndexes());
+        assertTrue(response.getMessage().contains("来自 synthesis 的最终报告"));
     }
 }
