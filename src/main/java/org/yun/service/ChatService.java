@@ -8,6 +8,8 @@ import org.yun.document.DocumentContext;
 import org.yun.intent.IntentRecognitionResult;
 import org.yun.intent.IntentType;
 import org.yun.agent.tool.DateTimeTools;
+import org.yun.agent.tool.AcademicPaperReadingTools;
+import org.yun.agent.tool.AcademicResearchTools;
 import org.yun.agent.tool.AcademicSearchTools;
 import org.yun.agent.tool.InternalDocsTools;
 import org.yun.agent.tool.QueryLogsTools;
@@ -51,6 +53,12 @@ public class ChatService {
 
     @Autowired
     private AcademicSearchTools academicSearchTools;
+
+    @Autowired
+    private AcademicPaperReadingTools academicPaperReadingTools;
+
+    @Autowired
+    private AcademicResearchTools academicResearchTools;
 
     @Autowired(required = false)  // Mock 模式下才注册，所以设置为 optional,真实环境通过mcp配置注入
     private QueryLogsTools queryLogsTools;
@@ -311,10 +319,15 @@ public class ChatService {
                     如果某个工具不可用或无结果，明确说明证据缺口，不要编造。
                     """);
             case ACADEMIC_SEARCH -> systemPromptBuilder.append("""
-                    当前问题识别为学术论文搜索。请通过 SkillsAgentHook/read_skill 读取 academic-search skill，按 skill 说明调用 searchAcademicPapers。
+                    当前问题识别为学术论文相关请求。
+                    如果用户是在做多篇论文 related work、survey、方法对比、数据集/指标对比，请优先读取 academic-research-workflow skill，并按该 skill 调用 startAcademicResearchWorkflow。
+                    多篇论文的方法演进、证据表、跨论文数据集或指标比较也属于 academic-research-workflow skill。
+                    如果用户只是普通查找、推荐或检索论文，请通过 SkillsAgentHook/read_skill 读取 academic-search skill，按 skill 说明调用 searchAcademicPapers。
+                    如果用户是在阅读、精读、deep-read、分析某一篇论文，或要求“精读第 N 篇”，请读取 academic-paper-reading skill，并按该 skill 决定是否先搜索、展示候选或调用 readAcademicPaperFromLastSearch。
                     默认检索 5-8 篇、最多 8 篇、优先近 5 年的相关论文；如果用户指定数量、年份或方向，以用户要求为准。
                     回答只能基于 searchAcademicPapers 返回的标题、作者、年份、链接和摘要级信息给出摘要级指导；不要编造论文信息，不要声称已阅读 PDF 全文。
-                    如果用户在最近一次论文搜索后要求“精读第 N 篇”，应通过 academic-search skill 调用 readAcademicPaperFromLastSearch；只有工具返回 fullTextRead=true 时才可声称基于全文精读。
+                    如果用户明确选择“第 N 篇”，可以通过 academic-paper-reading skill 调用 readAcademicPaperFromLastSearch；arXiv PDF 和 OpenAlex 明确提供的开放 PDF 可进入 MinerU 全文精读，只有工具返回 fullTextRead=true 时才可声称基于全文精读。
+                    如果用户通过标题、DOI、arXiv ID、URL、PDF URL、关键词或自然语言描述要求精读某篇论文，必须先展示候选编号让用户确认；不要自动调用 readAcademicPaperFromLastSearch。
                     """);
             case TIME_QUERY -> systemPromptBuilder.append("当前问题识别为时间查询。优先调用 getCurrentDateTime 工具。\n");
             case GENERAL_CHAT -> {
@@ -541,13 +554,30 @@ public class ChatService {
         AcademicSearchTools scopedAcademicTools = conversationId == null || conversationId.isBlank()
                 ? academicSearchTools
                 : academicSearchTools.scopedToConversation(conversationId);
-        ToolCallback[] academicToolCallbacks = MethodToolCallbackProvider.builder()
+        AcademicPaperReadingTools scopedAcademicPaperReadingTools = conversationId == null || conversationId.isBlank()
+                ? academicPaperReadingTools
+                : academicPaperReadingTools.scopedToConversation(conversationId);
+        AcademicResearchTools scopedAcademicResearchTools = conversationId == null || conversationId.isBlank()
+                ? academicResearchTools
+                : academicResearchTools.scopedToConversation(conversationId);
+
+        ToolCallback[] academicSearchToolCallbacks = MethodToolCallbackProvider.builder()
                 .toolObjects(scopedAcademicTools)
+                .build()
+                .getToolCallbacks();
+        ToolCallback[] academicPaperReadingToolCallbacks = MethodToolCallbackProvider.builder()
+                .toolObjects(scopedAcademicPaperReadingTools)
+                .build()
+                .getToolCallbacks();
+        ToolCallback[] academicResearchToolCallbacks = MethodToolCallbackProvider.builder()
+                .toolObjects(scopedAcademicResearchTools)
                 .build()
                 .getToolCallbacks();
 
         Map<String, List<org.springframework.ai.tool.ToolCallback>> groupedTools = new LinkedHashMap<>();
-        groupedTools.put("academic-search", Arrays.asList(academicToolCallbacks));
+        groupedTools.put("academic-search", Arrays.asList(academicSearchToolCallbacks));
+        groupedTools.put("academic-paper-reading", Arrays.asList(academicPaperReadingToolCallbacks));
+        groupedTools.put("academic-research-workflow", Arrays.asList(academicResearchToolCallbacks));
 
         return SkillsAgentHook.builder()
                 .skillRegistry(skillRegistry)

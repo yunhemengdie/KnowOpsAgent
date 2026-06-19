@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,7 +26,7 @@ class AcademicSearchSkillWiringTest {
     }
 
     @Test
-    void academicSkillDescribesV12MultiSourceBehavior() throws Exception {
+    void academicSearchSkillDescribesSearchOnlyMultiSourceBehavior() throws Exception {
         try (InputStream inputStream = getClass().getClassLoader()
                 .getResourceAsStream("skills/academic-search/SKILL.md")) {
             assertNotNull(inputStream);
@@ -41,9 +42,13 @@ class AcademicSearchSkillWiringTest {
             assertTrue(text.contains("OpenAlex"));
             assertTrue(text.toLowerCase(Locale.ROOT).contains("ask at most one clarifying question"));
             assertTrue(text.contains("Do not claim to have read the full PDF"));
-            assertTrue(text.contains("readAcademicPaperFromLastSearch"));
-            assertTrue(text.contains("latest academic-search results"));
-            assertTrue(text.contains("Do not claim full-text reading unless MinerU parsing succeeds"));
+            assertTrue(text.contains("Preserve the exact order returned by `searchAcademicPapers`"));
+            assertTrue(text.contains("Do not re-rank, regroup, or reorder the returned papers"));
+
+            assertFalse(text.contains("readAcademicPaperFromLastSearch"));
+            assertFalse(text.contains("Full-reading"));
+            assertFalse(text.contains("MinerU"));
+            assertFalse(text.contains("fullTextRead=true"));
         }
     }
 }

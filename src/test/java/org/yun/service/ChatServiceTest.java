@@ -1,6 +1,8 @@
 package org.yun.service;
 
 import org.junit.jupiter.api.Test;
+import org.yun.agent.tool.AcademicResearchTools;
+import org.yun.agent.tool.AcademicPaperReadingTools;
 import org.yun.agent.tool.AcademicSearchTools;
 import org.yun.document.DocumentContext;
 import org.yun.intent.IntentRecognitionResult;
@@ -9,8 +11,15 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Map;
 import java.util.List;
 
+import org.springframework.ai.tool.ToolCallback;
+import org.yun.service.academic.AcademicPaperReadingService;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -93,33 +102,72 @@ class ChatServiceTest {
     }
 
     @Test
-    void buildsAcademicSearchSkillsHookForMainChat() {
+    void buildsAcademicSearchAndReadingSkillsHookForMainChat() {
         ChatService service = new ChatService();
         ReflectionTestUtils.setField(service, "academicSearchTools",
                 new AcademicSearchTools(new AcademicSearchService()));
+        ReflectionTestUtils.setField(service, "academicPaperReadingTools",
+                new AcademicPaperReadingTools(mock(AcademicPaperReadingService.class)));
+        ReflectionTestUtils.setField(service, "academicResearchTools",
+                mock(AcademicResearchTools.class));
         ReflectionTestUtils.setField(service, "skillsClasspathPath", "skills");
 
         var hook = service.buildSkillsHook();
 
         assertNotNull(hook);
         assertTrue(hook.hasSkill("academic-search"));
+        assertTrue(hook.hasSkill("academic-paper-reading"));
+        assertTrue(hook.hasSkill("academic-research-workflow"));
         assertTrue(hook.getTools().stream()
                 .anyMatch(tool -> "read_skill".equals(tool.getToolDefinition().name())));
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void academicSkillToolGroupsDoNotContainDuplicateToolNamesAcrossSkills() {
+        ChatService service = new ChatService();
+        ReflectionTestUtils.setField(service, "academicSearchTools",
+                new AcademicSearchTools(new AcademicSearchService()));
+        ReflectionTestUtils.setField(service, "academicPaperReadingTools",
+                new AcademicPaperReadingTools(mock(AcademicPaperReadingService.class)));
+        ReflectionTestUtils.setField(service, "academicResearchTools",
+                mock(AcademicResearchTools.class));
+        ReflectionTestUtils.setField(service, "skillsClasspathPath", "skills");
+
+        var hook = service.buildSkillsHook();
+        Map<String, List<ToolCallback>> groupedTools =
+                (Map<String, List<ToolCallback>>) ReflectionTestUtils.getField(hook, "groupedTools");
+
+        assertNotNull(groupedTools);
+        assertToolNames(groupedTools.get("academic-search"), List.of("searchAcademicPapers"));
+        assertToolNames(groupedTools.get("academic-paper-reading"), List.of("readAcademicPaperFromLastSearch"));
+        assertToolNames(groupedTools.get("academic-research-workflow"), List.of("startAcademicResearchWorkflow"));
+        assertNoDuplicateToolNames(groupedTools.values());
+    }
+
+    @Test
     void academicSearchToolsAreBoundToConversationInSkillsHook() {
         ChatService service = new ChatService();
-        AcademicSearchTools tools = mock(AcademicSearchTools.class);
-        AcademicSearchTools scoped = mock(AcademicSearchTools.class);
-        org.mockito.Mockito.when(tools.scopedToConversation("conversation-1")).thenReturn(scoped);
-        ReflectionTestUtils.setField(service, "academicSearchTools", tools);
+        AcademicSearchTools searchTools = mock(AcademicSearchTools.class);
+        AcademicSearchTools scopedSearchTools = mock(AcademicSearchTools.class);
+        AcademicPaperReadingTools readingTools = mock(AcademicPaperReadingTools.class);
+        AcademicPaperReadingTools scopedReadingTools = mock(AcademicPaperReadingTools.class);
+        AcademicResearchTools researchTools = mock(AcademicResearchTools.class);
+        AcademicResearchTools scopedResearchTools = mock(AcademicResearchTools.class);
+        org.mockito.Mockito.when(searchTools.scopedToConversation("conversation-1")).thenReturn(scopedSearchTools);
+        org.mockito.Mockito.when(readingTools.scopedToConversation("conversation-1")).thenReturn(scopedReadingTools);
+        org.mockito.Mockito.when(researchTools.scopedToConversation("conversation-1")).thenReturn(scopedResearchTools);
+        ReflectionTestUtils.setField(service, "academicSearchTools", searchTools);
+        ReflectionTestUtils.setField(service, "academicPaperReadingTools", readingTools);
+        ReflectionTestUtils.setField(service, "academicResearchTools", researchTools);
         ReflectionTestUtils.setField(service, "skillsClasspathPath", "skills");
 
         var hook = service.buildSkillsHook("conversation-1");
 
         assertNotNull(hook);
-        verify(tools).scopedToConversation("conversation-1");
+        verify(searchTools).scopedToConversation("conversation-1");
+        verify(readingTools).scopedToConversation("conversation-1");
+        verify(researchTools).scopedToConversation("conversation-1");
     }
 
     @Test
@@ -134,10 +182,10 @@ class ChatServiceTest {
     }
 
     @Test
-    void academicSearchPromptMentionsSkillAndAbstractBoundary() {
+    void academicPromptRoutesSearchAndReadingToSeparateSkills() {
         ChatService service = new ChatService();
         IntentRecognitionResult result = new IntentRecognitionResult();
-        result.setReasoning("用户请求论文检索。");
+        result.setReasoning("用户请求论文检索或论文精读。");
         result.setRelated(false);
         result.setIntent(IntentType.ACADEMIC_SEARCH.name());
         result.setSecondaryIntents(List.of());
@@ -147,9 +195,34 @@ class ChatServiceTest {
         String prompt = service.buildSystemPrompt(List.of(), result);
 
         assertTrue(prompt.contains("academic-search skill"));
+        assertTrue(prompt.contains("academic-paper-reading skill"));
+        assertTrue(prompt.contains("academic-research-workflow skill"));
+        assertTrue(prompt.contains("多篇论文 related work、survey、方法对比、数据集/指标对比"));
         assertTrue(prompt.contains("searchAcademicPapers"));
-        assertTrue(prompt.contains("精读第 N 篇") || prompt.contains("readAcademicPaperFromLastSearch"));
+        assertTrue(prompt.contains("readAcademicPaperFromLastSearch"));
+        assertTrue(prompt.contains("startAcademicResearchWorkflow"));
+        assertTrue(prompt.contains("精读第 N 篇"));
+        assertTrue(prompt.contains("必须先展示候选编号让用户确认"));
+        assertTrue(prompt.contains("不要自动调用 readAcademicPaperFromLastSearch"));
+        assertTrue(prompt.contains("OpenAlex 明确提供的开放 PDF"));
         assertTrue(prompt.contains("不要编造论文信息"));
-        assertTrue(prompt.contains("不要声称已阅读 PDF 全文") || prompt.contains("摘要级"));
+        assertTrue(prompt.contains("只有工具返回 fullTextRead=true"));
+    }
+
+    private void assertToolNames(List<ToolCallback> tools, List<String> expectedNames) {
+        assertNotNull(tools);
+        assertEquals(expectedNames, tools.stream()
+                .map(tool -> tool.getToolDefinition().name())
+                .toList());
+    }
+
+    private void assertNoDuplicateToolNames(Collection<List<ToolCallback>> toolGroups) {
+        List<String> names = new ArrayList<>();
+        for (List<ToolCallback> group : toolGroups) {
+            for (ToolCallback tool : group) {
+                names.add(tool.getToolDefinition().name());
+            }
+        }
+        assertEquals(names.size(), names.stream().distinct().count());
     }
 }
