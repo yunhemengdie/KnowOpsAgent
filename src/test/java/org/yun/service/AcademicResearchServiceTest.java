@@ -268,6 +268,136 @@ class AcademicResearchServiceTest {
     }
 
     @Test
+    void readingSynthesisExtractsEvidenceCardFieldsAndFlagsWeakTopicRelevance() throws Exception {
+        AcademicSearchTools searchTools = mock(AcademicSearchTools.class);
+        AcademicPaperReadingTools readingTools = mock(AcademicPaperReadingTools.class);
+        AcademicPaperReadingTools scopedReadingTools = mock(AcademicPaperReadingTools.class);
+        when(readingTools.scopedToConversation("conversation-1")).thenReturn(scopedReadingTools);
+
+        AcademicPaperReadingResultDto ragPaper = readingResult(
+                "Retrieval-Augmented Generation for Medical Question Answering",
+                "READY",
+                true,
+                """
+                        ## Abstract
+                        Medical question answering requires grounded answers over clinical documents.
+                        We propose a retrieval-augmented generation framework that retrieves evidence passages before generation.
+                        The system is evaluated on medical QA datasets using exact match and F1 score.
+                        """);
+        AcademicPaperReadingResultDto weakPaper = readingResult(
+                "Repository Guidance for Coding Agents",
+                "READY",
+                true,
+                """
+                        ## Abstract
+                        Coding agents often fail to follow repository instructions.
+                        We propose a probe-and-refine tuning method for repository guidance.
+                        Experiments use software repositories and report pass@1 accuracy.
+                        """);
+        when(scopedReadingTools.readAcademicPaperFromLastSearch(1)).thenReturn(ragPaper);
+        when(scopedReadingTools.readAcademicPaperFromLastSearch(2)).thenReturn(weakPaper);
+
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+        ReflectionTestUtils.setField(service, "academicSearchTools", searchTools);
+        ReflectionTestUtils.setField(service, "academicPaperReadingTools", readingTools);
+
+        AcademicResearchRequest request = new AcademicResearchRequest();
+        request.setConversationId("conversation-1");
+        request.setMessage("精读 1, 2，生成方法、数据集、指标对比表和 related work 草稿");
+        request.setResearchTopic("RAG for medical question answering");
+        request.setConfirmedPaperIndexes(List.of(1, 2));
+
+        AcademicResearchResponse response = service.executeAcademicResearch(mock(ChatModel.class), request);
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertTrue(response.getMessage().contains("研究问题"));
+        assertTrue(response.getMessage().contains("方法"));
+        assertTrue(response.getMessage().contains("数据/场景"));
+        assertTrue(response.getMessage().contains("指标"));
+        assertTrue(response.getMessage().contains("主题相关性"));
+        assertFalse(response.getMessage().contains("AIOps 相关性"));
+        assertTrue(response.getMessage().contains("Medical question answering requires grounded answers"));
+        assertTrue(response.getMessage().contains("retrieval-augmented generation framework"));
+        assertTrue(response.getMessage().contains("medical QA datasets"));
+        assertTrue(response.getMessage().contains("F1 score"));
+        assertTrue(response.getMessage().contains("直接相关"));
+        assertTrue(response.getMessage().contains("弱相关"));
+        assertTrue(response.getWarnings().stream()
+                .anyMatch(warning -> warning.contains("第 2 篇") && warning.contains("研究主题直接相关性弱")));
+    }
+
+    @Test
+    void readingSynthesisInfersResearchTopicFromMessageWhenStructuredTopicIsMissing() throws Exception {
+        AcademicSearchTools searchTools = mock(AcademicSearchTools.class);
+        AcademicPaperReadingTools readingTools = mock(AcademicPaperReadingTools.class);
+        AcademicPaperReadingTools scopedReadingTools = mock(AcademicPaperReadingTools.class);
+        when(readingTools.scopedToConversation("conversation-1")).thenReturn(scopedReadingTools);
+
+        AcademicPaperReadingResultDto ragPaper = readingResult(
+                "Retrieval-Augmented Generation for Medical Question Answering",
+                "READY",
+                true,
+                """
+                        ## Abstract
+                        Medical question answering requires grounded answers over clinical documents.
+                        We propose a retrieval-augmented generation framework that retrieves evidence passages before generation.
+                        The system is evaluated on medical QA datasets using exact match and F1 score.
+                        """);
+        when(scopedReadingTools.readAcademicPaperFromLastSearch(1)).thenReturn(ragPaper);
+
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+        ReflectionTestUtils.setField(service, "academicSearchTools", searchTools);
+        ReflectionTestUtils.setField(service, "academicPaperReadingTools", readingTools);
+
+        AcademicResearchRequest request = new AcademicResearchRequest();
+        request.setConversationId("conversation-1");
+        request.setMessage("针对 RAG for medical question answering，精读 1，生成 related work 草稿");
+        request.setConfirmedPaperIndexes(List.of(1));
+
+        AcademicResearchResponse response = service.executeAcademicResearch(mock(ChatModel.class), request);
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertTrue(response.getMessage().contains("研究主题：RAG for medical question answering"));
+        assertTrue(response.getMessage().contains("主题相关性"));
+        assertTrue(response.getMessage().contains("直接相关"));
+    }
+
+    @Test
+    void readingSynthesisDoesNotUseParseErrorAsExtractedEvidenceCardFields() throws Exception {
+        AcademicSearchTools searchTools = mock(AcademicSearchTools.class);
+        AcademicPaperReadingTools readingTools = mock(AcademicPaperReadingTools.class);
+        AcademicPaperReadingTools scopedReadingTools = mock(AcademicPaperReadingTools.class);
+        when(readingTools.scopedToConversation("conversation-1")).thenReturn(scopedReadingTools);
+
+        AcademicPaperReadingResultDto failed = readingResult(
+                "Retrieval-Augmented Generation for Medical Question Answering",
+                "FAILED",
+                false,
+                "");
+        failed.setRetryable(true);
+        failed.setErrorMessage("MinerU task failed: taskId=abc, error=parsing failed");
+        failed.setDowngradeNote("MinerU 解析未完成，当前只能基于摘要和元数据回答；可以重试精读。");
+        when(scopedReadingTools.readAcademicPaperFromLastSearch(1)).thenReturn(failed);
+
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+        ReflectionTestUtils.setField(service, "academicSearchTools", searchTools);
+        ReflectionTestUtils.setField(service, "academicPaperReadingTools", readingTools);
+
+        AcademicResearchRequest request = new AcademicResearchRequest();
+        request.setConversationId("conversation-1");
+        request.setMessage("精读 1，生成方法对比表");
+        request.setResearchTopic("RAG for medical question answering");
+        request.setConfirmedPaperIndexes(List.of(1));
+
+        AcademicResearchResponse response = service.executeAcademicResearch(mock(ChatModel.class), request);
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertTrue(response.getMessage().contains("MinerU task failed"));
+        assertTrue(response.getMessage().contains("未从可用论文证据中抽取到"));
+        assertFalse(response.getMessage().contains("问题是 MinerU task failed"));
+    }
+
+    @Test
     void explicitNumberedReadingMessageReadsSelectedPapersWithoutStructuredIndexes() throws Exception {
         AcademicSearchTools searchTools = mock(AcademicSearchTools.class);
         AcademicPaperReadingTools readingTools = mock(AcademicPaperReadingTools.class);

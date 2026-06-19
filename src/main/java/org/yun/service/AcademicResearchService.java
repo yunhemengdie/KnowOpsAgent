@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -226,16 +227,26 @@ public class AcademicResearchService {
             }
         }
 
+        String researchTopic = inferResearchTopic(request);
+        List<PaperEvidenceCard> evidenceCards = buildEvidenceCards(indexes, readingResults, researchTopic);
+        for (PaperEvidenceCard card : evidenceCards) {
+            if ("弱相关".equals(card.topicRelevance())) {
+                warnings.add("第 " + card.index() + " 篇与研究主题直接相关性弱；不要作为核心相关工作。");
+            }
+        }
+
         return AcademicResearchResponse.completed(
                 conversationId,
-                buildReadingSynthesisMarkdown(indexes, readingResults),
+                buildReadingSynthesisMarkdown(indexes, readingResults, evidenceCards, researchTopic),
                 0,
                 indexes,
                 warnings);
     }
 
     private String buildReadingSynthesisMarkdown(List<Integer> indexes,
-                                                 List<AcademicPaperReadingResultDto> readingResults) {
+                                                 List<AcademicPaperReadingResultDto> readingResults,
+                                                 List<PaperEvidenceCard> evidenceCards,
+                                                 String researchTopic) {
         StringBuilder markdown = new StringBuilder();
         markdown.append("## Reading Status\n\n");
         markdown.append("| 编号 | 论文 | status | evidence level | retryable | 限制说明 |\n");
@@ -273,29 +284,188 @@ public class AcademicResearchService {
         }
 
         markdown.append("\n## Method Comparison Table\n\n");
-        markdown.append("| 编号 | 方法/主题 | 可用证据 | 备注 |\n");
-        markdown.append("|---:|---|---|---|\n");
-        for (int i = 0; i < readingResults.size(); i++) {
-            AcademicPaperReadingResultDto result = readingResults.get(i);
+        markdown.append("| 编号 | 研究问题 | 方法 | 数据/场景 | 指标 | 主题相关性 | 证据边界 |\n");
+        markdown.append("|---:|---|---|---|---|---|---|\n");
+        for (PaperEvidenceCard card : evidenceCards) {
             markdown.append("| ")
-                    .append(indexes.get(i))
+                    .append(card.index())
                     .append(" | ")
-                    .append(escapeTableCell(displayValue(result.getTitle(), "待从全文补充")))
+                    .append(escapeTableCell(card.researchProblem()))
                     .append(" | ")
-                    .append(result.isFullTextRead() ? "全文证据" : "摘要级/受限证据")
+                    .append(escapeTableCell(card.method()))
                     .append(" | ")
-                    .append(escapeTableCell(displayReadingLimitation(result)))
+                    .append(escapeTableCell(card.datasetOrScenario()))
+                    .append(" | ")
+                    .append(escapeTableCell(card.metrics()))
+                    .append(" | ")
+                    .append(card.topicRelevance())
+                    .append(" | ")
+                    .append(card.evidenceLevel())
                     .append(" |\n");
         }
 
+        markdown.append("\n## Paper Digests\n\n");
+        for (PaperEvidenceCard card : evidenceCards) {
+            markdown.append("- [")
+                    .append(card.index())
+                    .append("] ")
+                    .append(displayValue(card.title(), "未提供标题"))
+                    .append(": 问题是 ")
+                    .append(card.researchProblem())
+                    .append("；方法是 ")
+                    .append(card.method())
+                    .append("；数据/场景是 ")
+                    .append(card.datasetOrScenario())
+                    .append("；指标是 ")
+                    .append(card.metrics())
+                    .append("；主题相关性为 ")
+                    .append(card.topicRelevance())
+                    .append("。");
+            if ("弱相关".equals(card.topicRelevance())) {
+                markdown.append("该论文更适合作为背景材料，不应直接写成核心相关工作。");
+            }
+            markdown.append("\n");
+        }
+
         markdown.append("\n## Related Work Draft\n\n");
-        markdown.append("基于当前读取结果，可以先将这些工作作为 LLM/Agent 技术进入 AIOps 场景的候选相关研究。");
-        markdown.append("其中 `fullTextRead=true` 的论文可用于较强的方法细节论述；标注为 `abstract-level/limited evidence` 的论文只能用于背景或候选方向描述，不能写成全文精读结论。");
+        markdown.append("研究主题：")
+                .append(escapeTableCell(researchTopic))
+                .append("。\n\n");
+        markdown.append("基于当前读取结果，直接相关或部分相关的论文可以围绕该研究主题组织 related work。");
+        markdown.append("具体写作时，应优先使用 `主题相关性` 为直接相关的论文支撑核心论点；部分相关论文可用于方法迁移或技术背景；弱相关论文只适合作为外围背景。");
+        for (PaperEvidenceCard card : evidenceCards) {
+            if (!"弱相关".equals(card.topicRelevance())) {
+                markdown.append("\n\n")
+                        .append("对于第 ")
+                        .append(card.index())
+                        .append(" 篇，论文关注“")
+                        .append(card.researchProblem())
+                        .append("”，采用“")
+                        .append(card.method())
+                        .append("”，并在“")
+                        .append(card.datasetOrScenario())
+                        .append("”上以“")
+                        .append(card.metrics())
+                        .append("”评估。这类证据可用于描述该方向的方法脉络。");
+            }
+        }
 
         markdown.append("\n\n## Limitations\n\n");
         markdown.append("- 未标注 `fullTextRead=true` 的论文没有作为全文证据使用。\n");
+        markdown.append("- `主题相关性=弱相关` 的论文不能作为核心相关工作，只能作为外围背景。\n");
         markdown.append("- 如果某篇返回 `retryable=true`，本轮不会自动重试 MinerU；需要用户明确要求后再重试。\n");
         return markdown.toString();
+    }
+
+    private List<PaperEvidenceCard> buildEvidenceCards(List<Integer> indexes,
+                                                       List<AcademicPaperReadingResultDto> readingResults,
+                                                       String researchTopic) {
+        List<PaperEvidenceCard> cards = new ArrayList<>();
+        List<String> topicTerms = topicTerms(researchTopic);
+        for (int i = 0; i < readingResults.size(); i++) {
+            AcademicPaperReadingResultDto result = readingResults.get(i);
+            String evidence = displayValue(result.getEvidenceMarkdown(), "");
+            List<String> sentences = evidenceSentences(evidence);
+            String combined = displayValue(result.getTitle(), "") + " " + evidence;
+            cards.add(new PaperEvidenceCard(
+                    indexes.get(i),
+                    displayValue(result.getTitle(), "未提供标题"),
+                    result.isFullTextRead() ? "fullTextRead=true" : "abstract-level/limited evidence",
+                    extractSentence(sentences, List.of("problem", "challenge", "aim", "goal", "diagnose",
+                            "detect", "incident", "root cause", "under strict", "fail")),
+                    extractSentence(sentences, List.of("we propose", "propose", "method", "framework",
+                            "approach", "agent", "tool-augmented", "retrieval", "planning", "tuning")),
+                    extractSentence(sentences, List.of("dataset", "benchmark", "experiment", "evaluated",
+                            "evaluation", "log", "logs", "trace", "traces", "incident", "repository")),
+                    extractSentence(sentences, List.of("f1", "accuracy", "precision", "recall", "auc",
+                            "latency", "cost", "mttr", "pass@", "mean time", "score")),
+                    topicRelevance(combined, topicTerms)
+            ));
+        }
+        return cards;
+    }
+
+    private List<String> evidenceSentences(String evidenceMarkdown) {
+        String normalized = evidenceMarkdown
+                .replaceAll("(?m)^#+\\s*", "")
+                .replace('|', ' ')
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (normalized.isBlank()) {
+            return List.of("未从可用论文证据中抽取到");
+        }
+
+        String[] parts = normalized.split("(?<=[.!?。！？])\\s+");
+        List<String> sentences = new ArrayList<>();
+        for (String part : parts) {
+            String sentence = part.trim();
+            if (!sentence.isBlank()) {
+                sentences.add(truncate(sentence, 180));
+            }
+        }
+        return sentences.isEmpty() ? List.of(truncate(normalized, 180)) : sentences;
+    }
+
+    private String extractSentence(List<String> sentences, List<String> indicators) {
+        for (String sentence : sentences) {
+            String lowered = sentence.toLowerCase(Locale.ROOT);
+            for (String indicator : indicators) {
+                if (lowered.contains(indicator)) {
+                    return sentence;
+                }
+            }
+        }
+        return "未从可用论文证据中抽取到";
+    }
+
+    private String topicRelevance(String text, List<String> topicTerms) {
+        if (topicTerms.isEmpty()) {
+            return "弱相关";
+        }
+        String lowered = text.toLowerCase(Locale.ROOT);
+        long matchedTerms = topicTerms.stream()
+                .filter(lowered::contains)
+                .count();
+        int directThreshold = Math.max(1, (int) Math.ceil(topicTerms.size() * 0.6));
+        if (matchedTerms >= directThreshold) {
+            return "直接相关";
+        }
+        if (matchedTerms > 0) {
+            return "部分相关";
+        }
+        return "弱相关";
+    }
+
+    private String inferResearchTopic(AcademicResearchRequest request) {
+        if (!isBlank(request.getResearchTopic())) {
+            return request.getResearchTopic().trim();
+        }
+        String inferred = buildSearchQuery(request.getMessage());
+        return inferred.isBlank() ? "用户研究主题" : inferred;
+    }
+
+    private List<String> topicTerms(String researchTopic) {
+        String normalized = researchTopic == null ? "" : researchTopic.toLowerCase(Locale.ROOT);
+        Matcher matcher = Pattern.compile("[a-z0-9][a-z0-9+\\-/]*").matcher(normalized);
+        List<String> terms = new ArrayList<>();
+        while (matcher.find()) {
+            String term = matcher.group();
+            if (!isTopicStopWord(term) && term.length() >= 2 && !terms.contains(term)) {
+                terms.add(term);
+            }
+        }
+        return terms;
+    }
+
+    private boolean isTopicStopWord(String term) {
+        return Set.of(
+                "the", "and", "or", "for", "with", "about", "from", "into", "onto", "that", "this",
+                "paper", "papers", "related", "work", "survey", "review", "find", "read", "generate",
+                "method", "methods", "dataset", "datasets", "metric", "metrics", "table", "draft",
+                "compare", "comparison", "evolution", "outline"
+        ).contains(term);
     }
 
     private String displayReadingLimitation(AcademicPaperReadingResultDto result) {
@@ -736,5 +906,15 @@ public class AcademicResearchService {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private record PaperEvidenceCard(int index,
+                                     String title,
+                                     String evidenceLevel,
+                                     String researchProblem,
+                                     String method,
+                                     String datasetOrScenario,
+                                     String metrics,
+                                     String topicRelevance) {
     }
 }

@@ -17,6 +17,9 @@ public class AcademicResearchRequest {
 
     private Integer maxPapers;
 
+    @JsonAlias({"research_topic", "topic", "Topic"})
+    private String researchTopic;
+
     private List<Integer> confirmedPaperIndexes = new ArrayList<>();
 
     private OutputType outputType;
