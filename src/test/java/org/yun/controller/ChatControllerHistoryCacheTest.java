@@ -3,6 +3,7 @@ package org.yun.controller;
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.yun.chat.dto.ChatMessageResponse;
+import org.yun.chat.entity.ChatConversation;
 import org.yun.chat.entity.ChatMessage;
 import org.yun.chat.service.ChatConversationService;
 import org.yun.chat.service.ChatHistoryCacheService;
@@ -84,6 +85,37 @@ class ChatControllerHistoryCacheTest {
     }
 
     @Test
+    void chatRejectsUnknownExternalConversationIdBeforeSavingMessages() {
+        ChatController controller = new ChatController();
+        ChatConversationService conversationService = mock(ChatConversationService.class);
+        ChatMessageService messageService = mock(ChatMessageService.class);
+        ChatHistoryCacheService historyCacheService = mock(ChatHistoryCacheService.class);
+        ChatReferenceCollector referenceCollector = mock(ChatReferenceCollector.class);
+
+        ReflectionTestUtils.setField(controller, "chatConversationService", conversationService);
+        ReflectionTestUtils.setField(controller, "chatMessageService", messageService);
+        ReflectionTestUtils.setField(controller, "chatHistoryCacheService", historyCacheService);
+        ReflectionTestUtils.setField(controller, "chatReferenceCollector", referenceCollector);
+
+        when(conversationService.getByConversationId("external-missing")).thenReturn(null);
+
+        ChatController.ChatRequest request = new ChatController.ChatRequest();
+        request.setConversationId("external-missing");
+        request.setQuestion("帮我做 RAG related work");
+
+        var response = controller.chat(request);
+
+        org.junit.jupiter.api.Assertions.assertEquals(200, response.getBody().getCode());
+        org.junit.jupiter.api.Assertions.assertFalse(response.getBody().getData().isSuccess());
+        org.junit.jupiter.api.Assertions.assertEquals("会话不存在，请先创建会话或不传 conversationId。",
+                response.getBody().getData().getErrorMessage());
+        verify(messageService, never()).saveUserMessage(any(), any());
+        verify(messageService, never()).saveAssistantMessage(any());
+        verify(historyCacheService, never()).getHistory(any());
+        verify(referenceCollector, never()).start(any());
+    }
+
+    @Test
     void chatUsesRedisHistoryAndRefreshesCacheAfterAnswer() throws Exception {
         ChatController controller = new ChatController();
         ChatService chatService = mock(ChatService.class);
@@ -117,6 +149,7 @@ class ChatControllerHistoryCacheTest {
         ReactAgent agent = mock(ReactAgent.class);
         IntentRecognitionResult intentResult = IntentRecognitionResult.fallback("test");
 
+        when(conversationService.getByConversationId("conversation-1")).thenReturn(existingConversation());
         when(historyCacheService.getHistory("conversation-1")).thenReturn(Optional.of(cachedHistory));
         when(knowledgeDocumentService.list(any(Wrapper.class))).thenReturn(List.of());
         when(messageService.saveAssistantMessage("conversation-1")).thenReturn("assistant-1");
@@ -178,6 +211,7 @@ class ChatControllerHistoryCacheTest {
         ReactAgent agent = mock(ReactAgent.class);
         IntentRecognitionResult intentResult = IntentRecognitionResult.fallback("test");
 
+        when(conversationService.getByConversationId("conversation-1")).thenReturn(existingConversation());
         when(historyCacheService.getHistory("conversation-1")).thenReturn(Optional.empty());
         when(messageService.getRecentMessages("conversation-1", 6)).thenReturn(dbMessages);
         when(messageService.toPromptHistory(dbMessages)).thenReturn(dbHistory);
@@ -236,6 +270,7 @@ class ChatControllerHistoryCacheTest {
         ReactAgent agent = mock(ReactAgent.class);
         IntentRecognitionResult intentResult = IntentRecognitionResult.fallback("test");
 
+        when(conversationService.getByConversationId("conversation-1")).thenReturn(existingConversation());
         when(historyCacheService.getHistory("conversation-1")).thenReturn(Optional.of(cachedHistory));
         when(knowledgeDocumentService.list(any(Wrapper.class))).thenReturn(List.of(document));
         when(messageService.saveAssistantMessage("conversation-1")).thenReturn("assistant-1");
@@ -268,6 +303,12 @@ class ChatControllerHistoryCacheTest {
         org.junit.jupiter.api.Assertions.assertEquals(List.of("课程大作业要求.pdf"), documentContext.documentTitles());
         verify(chatService).createReactAgent(eq(chatModel), eq("system prompt"), eq("assistant-1"),
                 any(RewriteContext.class), eq(false), eq("conversation-1"));
+    }
+
+    private ChatConversation existingConversation() {
+        ChatConversation conversation = new ChatConversation();
+        conversation.setConversationId("conversation-1");
+        return conversation;
     }
 
     private Object conversationContext(String conversationId, String assistantMessageId) throws Exception {

@@ -543,6 +543,11 @@ public class ChatController {
             conversationId = chatConversationService.createConversation(userId, tempTitle);
             created = true;
             startTitleGeneration(conversationId, request.getQuestion());
+        } else {
+            conversationId = conversationId.trim();
+            if (chatConversationService.getByConversationId(conversationId) == null) {
+                throw new IllegalArgumentException("会话不存在，请先创建会话或不传 conversationId。");
+            }
         }
 
         String finalConversationId = conversationId;
