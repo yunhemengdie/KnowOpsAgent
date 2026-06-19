@@ -165,17 +165,6 @@ cls:
   topic-id: ${CLS_TOPIC_ID:}
   topic-name: ${CLS_TOPIC_NAME:web-server-log}
 
-research-feed:
-  enabled: ${RESEARCH_FEED_ENABLED:true}
-  github-token: ${GITHUB_TOKEN:}
-  connect-timeout-ms: ${RESEARCH_FEED_CONNECT_TIMEOUT_MS:15000}
-  read-timeout-ms: ${RESEARCH_FEED_READ_TIMEOUT_MS:30000}
-  session-ttl-seconds: ${RESEARCH_FEED_SESSION_TTL_SECONDS:86400}
-  arxiv-categories: ${RESEARCH_FEED_ARXIV_CATEGORIES:cs.AI,cs.CV,cs.SY,cs.RO}
-  arxiv-max-results: ${RESEARCH_FEED_ARXIV_MAX_RESULTS:200}
-  github-per-page: ${RESEARCH_FEED_GITHUB_PER_PAGE:30}
-  batch-size: ${RESEARCH_FEED_BATCH_SIZE:10}
-
 academic-search:
   skills-path: ${ACADEMIC_SEARCH_SKILLS_PATH:skills}
   connect-timeout-ms: ${ACADEMIC_SEARCH_CONNECT_TIMEOUT_MS:10000}

@@ -20,8 +20,7 @@ KnowOpsAgent 基于 Spring Boot、Spring AI Alibaba、DashScope 和 Milvus 构�
 
 3. **研究资料与论文搜索**
    - 内置 `academic-search` skill，可在主聊天中识别学术搜索意图。
-   - 支持 arXiv 论文候选检索、摘要级阅读建议和结果导入工作流的演进。
-   - 配套 research feed 能力，用于批量获取和导入研究资料。
+   - 支持 arXiv 论文候选检索和摘要级阅读建议。
 
 ## 核心特性
 
@@ -102,12 +101,6 @@ POST /api/ai_ops
 - `POST /api/chat/clear`：清理指定会话历史。
 - `GET /api/chat/session/{sessionId}`：查看会话状态。
 
-### 研究资料流
-
-- `POST /api/research-feed/start`：获取首批研究资料。
-- `POST /api/research-feed/more`：继续拉取更多结果。
-- `POST /api/research-feed/import`：将选中的研究资料导入当前会话。
-
 ## 配置
 
 ### 配置文件
@@ -146,7 +139,6 @@ export DASHSCOPE_API_KEY=your-dashscope-api-key
 ```bash
 export OPENAI_API_KEY=your-openai-compatible-key
 export OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
-export GITHUB_TOKEN=your-github-token
 export MINERU_TOKEN=your-mineru-token
 export MINIO_ENDPOINT=http://localhost:9000
 export MYSQL_PASSWORD=root
