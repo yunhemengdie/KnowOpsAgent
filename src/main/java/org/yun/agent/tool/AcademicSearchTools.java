@@ -2,9 +2,7 @@ package org.yun.agent.tool;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.yun.dto.AcademicSearchResultDto;
-import org.yun.dto.AcademicPaperReadingResultDto;
 import org.yun.service.AcademicSearchService;
-import org.yun.service.academic.AcademicPaperReadingService;
 import org.yun.service.academic.AcademicSearchSessionStore;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -15,56 +13,55 @@ import java.util.List;
 @Component
 public class AcademicSearchTools {
 
+    private static final int DEFAULT_MAX_RESULTS = 8;
+
     private final AcademicSearchService academicSearchService;
     private final AcademicSearchSessionStore sessionStore;
-    private final AcademicPaperReadingService readingService;
     private final String conversationId;
+    private final int maxResults;
 
     public AcademicSearchTools(AcademicSearchService academicSearchService) {
-        this(academicSearchService, null, null, null);
+        this(academicSearchService, null, null, DEFAULT_MAX_RESULTS);
     }
 
     @Autowired
     public AcademicSearchTools(AcademicSearchService academicSearchService,
-                               AcademicSearchSessionStore sessionStore,
-                               AcademicPaperReadingService readingService) {
-        this(academicSearchService, sessionStore, readingService, null);
+                               AcademicSearchSessionStore sessionStore) {
+        this(academicSearchService, sessionStore, null, DEFAULT_MAX_RESULTS);
     }
 
     private AcademicSearchTools(AcademicSearchService academicSearchService,
                                 AcademicSearchSessionStore sessionStore,
-                                AcademicPaperReadingService readingService,
-                                String conversationId) {
+                                String conversationId,
+                                int maxResults) {
         this.academicSearchService = academicSearchService;
         this.sessionStore = sessionStore;
-        this.readingService = readingService;
         this.conversationId = conversationId;
+        this.maxResults = normalizeMaxResults(maxResults);
     }
 
     public AcademicSearchTools scopedToConversation(String conversationId) {
-        return new AcademicSearchTools(academicSearchService, sessionStore, readingService, conversationId);
+        return scopedToConversation(conversationId, DEFAULT_MAX_RESULTS);
+    }
+
+    public AcademicSearchTools scopedToConversation(String conversationId, int maxResults) {
+        return new AcademicSearchTools(academicSearchService, sessionStore, conversationId, maxResults);
     }
 
     @Tool(description = "Search external academic papers via configured academic metadata sources such as arXiv and optional OpenAlex. Use concise English academic keywords for Chinese or conversational input. Returns up to 8 numbered abstract-level paper metadata results and saves them as the latest academic-search results for this conversation.")
     public List<AcademicSearchResultDto> searchAcademicPapers(
             @ToolParam(description = "Research topic, paper title, or concise English academic search query") String query) {
-        List<AcademicSearchResultDto> results = academicSearchService.search(query, 8);
+        List<AcademicSearchResultDto> results = academicSearchService.search(query, maxResults);
         if (sessionStore != null && conversationId != null && !conversationId.isBlank()) {
             sessionStore.save(conversationId, results);
         }
         return results;
     }
 
-    @Tool(description = "Read a paper selected from the latest academic-search results in this conversation. The index is one-based, for example 2 means the second listed paper. V1.3 supports full reading only for arXiv PDF results; if parsing fails, returns a retryable failure and abstract-level downgrade note.")
-    public AcademicPaperReadingResultDto readAcademicPaperFromLastSearch(
-            @ToolParam(description = "One-based paper number from the latest academic-search result list") Integer index) {
-        if (readingService == null) {
-            throw new IllegalStateException("academic paper reading service is unavailable");
+    private int normalizeMaxResults(int maxResults) {
+        if (maxResults < 1) {
+            return DEFAULT_MAX_RESULTS;
         }
-        if (conversationId == null || conversationId.isBlank()) {
-            throw new IllegalStateException("当前会话未绑定，无法从最近一次论文搜索结果中选择。");
-        }
-        int selectedIndex = index == null ? 0 : index;
-        return readingService.readFromLastSearch(conversationId, selectedIndex);
+        return Math.min(maxResults, DEFAULT_MAX_RESULTS);
     }
 }

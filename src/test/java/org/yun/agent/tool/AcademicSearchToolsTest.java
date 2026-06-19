@@ -2,12 +2,12 @@ package org.yun.agent.tool;
 
 import org.yun.service.AcademicSearchService;
 import org.junit.jupiter.api.Test;
-import org.yun.service.academic.AcademicPaperReadingService;
 import org.yun.service.academic.AcademicSearchSessionStore;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,8 +30,7 @@ class AcademicSearchToolsTest {
     void savesSearchResultsWhenScopedToConversation() {
         AcademicSearchService service = mock(AcademicSearchService.class);
         AcademicSearchSessionStore store = mock(AcademicSearchSessionStore.class);
-        AcademicPaperReadingService readingService = mock(AcademicPaperReadingService.class);
-        AcademicSearchTools tools = new AcademicSearchTools(service, store, readingService)
+        AcademicSearchTools tools = new AcademicSearchTools(service, store)
                 .scopedToConversation("conversation-1");
         String query = "smart livestock behavior recognition";
         org.yun.dto.AcademicSearchResultDto paper = new org.yun.dto.AcademicSearchResultDto();
@@ -43,17 +42,23 @@ class AcademicSearchToolsTest {
     }
 
     @Test
-    void readToolDelegatesToReadingServiceWithBoundConversation() {
+    void scopedSearchCanUseCustomResultLimit() {
         AcademicSearchService service = mock(AcademicSearchService.class);
         AcademicSearchSessionStore store = mock(AcademicSearchSessionStore.class);
-        AcademicPaperReadingService readingService = mock(AcademicPaperReadingService.class);
-        org.yun.dto.AcademicPaperReadingResultDto expected = new org.yun.dto.AcademicPaperReadingResultDto();
-        when(readingService.readFromLastSearch("conversation-1", 2)).thenReturn(expected);
+        AcademicSearchTools tools = new AcademicSearchTools(service, store)
+                .scopedToConversation("conversation-1", 2);
+        String query = "LLM agents for AIOps";
 
-        AcademicSearchTools tools = new AcademicSearchTools(service, store, readingService)
-                .scopedToConversation("conversation-1");
+        when(service.search(query, 2)).thenReturn(List.of());
 
-        assertEquals(expected, tools.readAcademicPaperFromLastSearch(2));
-        verify(readingService).readFromLastSearch("conversation-1", 2);
+        assertEquals(List.of(), tools.searchAcademicPapers(query));
+        verify(service).search(query, 2);
+        verify(store).save("conversation-1", List.of());
+    }
+
+    @Test
+    void academicSearchToolsDoesNotExposePaperReadingTool() {
+        assertThrows(NoSuchMethodException.class,
+                () -> AcademicSearchTools.class.getMethod("readAcademicPaperFromLastSearch", Integer.class));
     }
 }

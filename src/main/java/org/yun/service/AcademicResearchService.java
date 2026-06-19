@@ -14,20 +14,31 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.yun.agent.tool.AcademicPaperReadingTools;
 import org.yun.agent.tool.AcademicSearchTools;
+import org.yun.dto.AcademicPaperReadingResultDto;
+import org.yun.dto.AcademicSearchResultDto;
 import org.yun.dto.AcademicResearchRequest;
 import org.yun.dto.AcademicResearchResponse;
+import org.yun.service.academic.AcademicSearchSessionStore;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class AcademicResearchService {
 
     private static final Logger logger = LoggerFactory.getLogger(AcademicResearchService.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final Pattern LATIN_PHRASE = Pattern.compile(
+            "[A-Za-z][A-Za-z0-9+\\-/]*(?:\\s+[A-Za-z][A-Za-z0-9+\\-/]*)*");
+    private static final Pattern STANDALONE_PAPER_INDEX = Pattern.compile(
+            "(?<![A-Za-z0-9./-])([1-8])(?![A-Za-z0-9./-])");
 
     private final AcademicResearchPromptLoader promptLoader;
 
@@ -37,6 +48,9 @@ public class AcademicResearchService {
     @Autowired
     private AcademicPaperReadingTools academicPaperReadingTools;
 
+    @Autowired
+    private AcademicSearchSessionStore academicSearchSessionStore;
+
     public AcademicResearchService(AcademicResearchPromptLoader promptLoader) {
         this.promptLoader = promptLoader;
     }
@@ -45,7 +59,25 @@ public class AcademicResearchService {
                                                             AcademicResearchRequest request) throws GraphRunnerException {
         validateRequest(chatModel, request);
 
-        Map<String, ReactAgent> subAgents = buildSubAgents(chatModel, request.getConversationId().trim());
+        List<Integer> confirmedPaperIndexes = confirmedPaperIndexes(request);
+        if (!confirmedPaperIndexes.isEmpty()) {
+            Optional<AcademicResearchResponse> invalidConfirmation = validateConfirmedPaperIndexes(
+                    request,
+                    confirmedPaperIndexes);
+            if (invalidConfirmation.isPresent()) {
+                return invalidConfirmation.get();
+            }
+            return readConfirmedPapersAndSynthesize(request, confirmedPaperIndexes);
+        }
+
+        if (shouldSearchBeforeConfirmation(request)) {
+            return searchAndAskForConfirmation(request);
+        }
+
+        Map<String, ReactAgent> subAgents = buildSubAgents(
+                chatModel,
+                request.getConversationId().trim(),
+                request.normalizedMaxPapers());
         SupervisorAgent supervisorAgent = buildSupervisorAgent(chatModel, subAgents);
         Optional<OverAllState> result = supervisorAgent.invoke(buildTaskPrompt(request));
         if (result == null || result.isEmpty()) {
@@ -60,7 +92,246 @@ public class AcademicResearchService {
         return extractAcademicResearchResponse(request, result.get());
     }
 
+    private boolean shouldSearchBeforeConfirmation(AcademicResearchRequest request) {
+        if (!request.normalizedConfirmedPaperIndexes().isEmpty()) {
+            return false;
+        }
+        String message = request.getMessage() == null ? "" : request.getMessage().trim();
+        if (message.isBlank()) {
+            return false;
+        }
+        if (!message.matches(".*\\d.*")) {
+            return true;
+        }
+        if (message.matches("^[\\s,，、;；和及\\d]+$")) {
+            return false;
+        }
+        String lowered = message.toLowerCase();
+        return !(lowered.contains("精读")
+                || lowered.contains("确认")
+                || lowered.contains("选择")
+                || lowered.contains("编号")
+                || lowered.contains("read"));
+    }
+
+    private AcademicResearchResponse searchAndAskForConfirmation(AcademicResearchRequest request) {
+        String conversationId = request.getConversationId().trim();
+        int maxPapers = request.normalizedMaxPapers();
+        List<AcademicSearchResultDto> candidates = academicSearchTools
+                .scopedToConversation(conversationId, maxPapers)
+                .searchAcademicPapers(buildSearchQuery(request.getMessage()));
+        if (candidates.isEmpty()) {
+            return AcademicResearchResponse.needsConfirmation(
+                    conversationId,
+                    "未检索到可用候选论文。请换一个更具体的英文关键词或缩小研究方向后再试。",
+                    0,
+                    List.of("No academic candidates found"));
+        }
+        return AcademicResearchResponse.needsConfirmation(
+                conversationId,
+                buildCandidateConfirmationMarkdown(candidates, maxPapers),
+                candidates.size(),
+                List.of("候选列表来自实际搜索结果；尚未进行全文精读。"));
+    }
+
+    private Optional<AcademicResearchResponse> validateConfirmedPaperIndexes(AcademicResearchRequest request,
+                                                                             List<Integer> indexes) {
+        if (academicSearchSessionStore == null) {
+            return Optional.empty();
+        }
+
+        String conversationId = request.getConversationId().trim();
+        List<AcademicSearchResultDto> storedCandidates = academicSearchSessionStore.get(conversationId);
+        if (storedCandidates.isEmpty()) {
+            return Optional.of(AcademicResearchResponse.needsConfirmation(
+                    conversationId,
+                    "请先搜索论文，我会保存最近一次搜索结果，然后你可以选择第 N 篇精读。",
+                    0,
+                    List.of("No stored academic-search candidates for this conversation")));
+        }
+
+        int candidateCount = storedCandidates.size();
+        List<Integer> invalidIndexes = indexes.stream()
+                .filter(index -> index < 1 || index > candidateCount)
+                .toList();
+        if (invalidIndexes.isEmpty()) {
+            return Optional.empty();
+        }
+
+        String message = "最近一次搜索只有 " + candidateCount + " 篇，可选择 1-" + candidateCount
+                + "。无效编号: " + invalidIndexes + "。\n\n"
+                + buildCandidateConfirmationMarkdown(storedCandidates, Math.min(candidateCount, 8));
+        return Optional.of(AcademicResearchResponse.needsConfirmation(
+                conversationId,
+                message,
+                candidateCount,
+                List.of("Invalid confirmedPaperIndexes: " + invalidIndexes)));
+    }
+
+    private List<Integer> confirmedPaperIndexes(AcademicResearchRequest request) {
+        List<Integer> structuredIndexes = request.normalizedConfirmedPaperIndexes();
+        if (!structuredIndexes.isEmpty()) {
+            return structuredIndexes;
+        }
+        String message = request.getMessage() == null ? "" : request.getMessage().trim();
+        if (!hasReadingConfirmationIntent(message)) {
+            return List.of();
+        }
+        Matcher matcher = STANDALONE_PAPER_INDEX.matcher(message);
+        List<Integer> indexes = new ArrayList<>();
+        while (matcher.find()) {
+            Integer index = Integer.valueOf(matcher.group(1));
+            if (!indexes.contains(index)) {
+                indexes.add(index);
+            }
+        }
+        return indexes;
+    }
+
+    private boolean hasReadingConfirmationIntent(String message) {
+        String lowered = message.toLowerCase();
+        return lowered.contains("精读")
+                || lowered.contains("确认")
+                || lowered.contains("选择")
+                || lowered.contains("编号")
+                || lowered.contains("read");
+    }
+
+    private AcademicResearchResponse readConfirmedPapersAndSynthesize(AcademicResearchRequest request,
+                                                                      List<Integer> indexes) {
+        String conversationId = request.getConversationId().trim();
+        AcademicPaperReadingTools scopedReadingTools = academicPaperReadingTools.scopedToConversation(conversationId);
+        List<AcademicPaperReadingResultDto> readingResults = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+
+        for (Integer index : indexes) {
+            try {
+                AcademicPaperReadingResultDto result = scopedReadingTools.readAcademicPaperFromLastSearch(index);
+                readingResults.add(result);
+                if (!result.isFullTextRead()) {
+                    warnings.add("第 " + index + " 篇不是全文精读证据，已标注为 abstract-level/limited evidence。");
+                }
+                if (result.isRetryable()) {
+                    warnings.add("第 " + index + " 篇返回 retryable=true；本轮未自动重试。");
+                }
+            } catch (RuntimeException e) {
+                AcademicPaperReadingResultDto failed = new AcademicPaperReadingResultDto();
+                failed.setStatus("FAILED");
+                failed.setFullTextRead(false);
+                failed.setRetryable(false);
+                failed.setTitle("编号 " + index);
+                failed.setErrorMessage(e.getMessage());
+                readingResults.add(failed);
+                warnings.add("第 " + index + " 篇读取失败: " + e.getMessage());
+            }
+        }
+
+        return AcademicResearchResponse.completed(
+                conversationId,
+                buildReadingSynthesisMarkdown(indexes, readingResults),
+                0,
+                indexes,
+                warnings);
+    }
+
+    private String buildReadingSynthesisMarkdown(List<Integer> indexes,
+                                                 List<AcademicPaperReadingResultDto> readingResults) {
+        StringBuilder markdown = new StringBuilder();
+        markdown.append("## Reading Status\n\n");
+        markdown.append("| 编号 | 论文 | status | evidence level | retryable | 限制说明 |\n");
+        markdown.append("|---:|---|---|---|---|---|\n");
+        for (int i = 0; i < readingResults.size(); i++) {
+            AcademicPaperReadingResultDto result = readingResults.get(i);
+            markdown.append("| ")
+                    .append(indexes.get(i))
+                    .append(" | ")
+                    .append(escapeTableCell(displayValue(result.getTitle(), "未提供标题")))
+                    .append(" | ")
+                    .append(escapeTableCell(displayValue(result.getStatus(), "UNKNOWN")))
+                    .append(" | ")
+                    .append(result.isFullTextRead() ? "fullTextRead=true" : "abstract-level/limited evidence")
+                    .append(" | ")
+                    .append(result.isRetryable())
+                    .append(" | ")
+                    .append(escapeTableCell(displayReadingLimitation(result)))
+                    .append(" |\n");
+        }
+
+        markdown.append("\n## Evidence Table\n\n");
+        markdown.append("| 编号 | 证据边界 | 证据摘要 |\n");
+        markdown.append("|---:|---|---|\n");
+        for (int i = 0; i < readingResults.size(); i++) {
+            AcademicPaperReadingResultDto result = readingResults.get(i);
+            markdown.append("| ")
+                    .append(indexes.get(i))
+                    .append(" | ")
+                    .append(result.isFullTextRead() ? "fullTextRead=true" : "abstract-level/limited evidence")
+                    .append(" | ")
+                    .append(escapeTableCell(truncate(displayValue(result.getEvidenceMarkdown(),
+                            displayValue(result.getErrorMessage(), "暂无可用证据")), 240)))
+                    .append(" |\n");
+        }
+
+        markdown.append("\n## Method Comparison Table\n\n");
+        markdown.append("| 编号 | 方法/主题 | 可用证据 | 备注 |\n");
+        markdown.append("|---:|---|---|---|\n");
+        for (int i = 0; i < readingResults.size(); i++) {
+            AcademicPaperReadingResultDto result = readingResults.get(i);
+            markdown.append("| ")
+                    .append(indexes.get(i))
+                    .append(" | ")
+                    .append(escapeTableCell(displayValue(result.getTitle(), "待从全文补充")))
+                    .append(" | ")
+                    .append(result.isFullTextRead() ? "全文证据" : "摘要级/受限证据")
+                    .append(" | ")
+                    .append(escapeTableCell(displayReadingLimitation(result)))
+                    .append(" |\n");
+        }
+
+        markdown.append("\n## Related Work Draft\n\n");
+        markdown.append("基于当前读取结果，可以先将这些工作作为 LLM/Agent 技术进入 AIOps 场景的候选相关研究。");
+        markdown.append("其中 `fullTextRead=true` 的论文可用于较强的方法细节论述；标注为 `abstract-level/limited evidence` 的论文只能用于背景或候选方向描述，不能写成全文精读结论。");
+
+        markdown.append("\n\n## Limitations\n\n");
+        markdown.append("- 未标注 `fullTextRead=true` 的论文没有作为全文证据使用。\n");
+        markdown.append("- 如果某篇返回 `retryable=true`，本轮不会自动重试 MinerU；需要用户明确要求后再重试。\n");
+        return markdown.toString();
+    }
+
+    private String displayReadingLimitation(AcademicPaperReadingResultDto result) {
+        if (!isBlank(result.getDowngradeNote())) {
+            return result.getDowngradeNote();
+        }
+        if (!isBlank(result.getErrorMessage())) {
+            return result.getErrorMessage();
+        }
+        return result.isFullTextRead() ? "无" : "未获得全文精读证据";
+    }
+
+    private String buildSearchQuery(String message) {
+        String trimmed = message == null ? "" : message.trim();
+        if (trimmed.isBlank()) {
+            return "";
+        }
+        Matcher matcher = LATIN_PHRASE.matcher(trimmed);
+        Set<String> phrases = new LinkedHashSet<>();
+        while (matcher.find()) {
+            String phrase = matcher.group().trim();
+            if (phrase.contains(" ") || phrase.length() >= 3) {
+                phrases.add(phrase);
+            }
+        }
+        if (phrases.isEmpty()) {
+            return trimmed;
+        }
+        return String.join(" ", phrases);
+    }
+
     Map<String, ReactAgent> buildSubAgents(ChatModel chatModel, String conversationId) {
+        return buildSubAgents(chatModel, conversationId, 8);
+    }
+
+    Map<String, ReactAgent> buildSubAgents(ChatModel chatModel, String conversationId, int maxPapers) {
         Map<String, ReactAgent> agents = new LinkedHashMap<>();
         agents.put("research_planner_agent", buildAgent(
                 chatModel,
@@ -75,7 +346,7 @@ public class AcademicResearchService {
                 "paper_search_agent",
                 "负责检索候选学术论文并保存会话范围内的搜索结果",
                 "paper-search",
-                buildSearchMethodTools(conversationId),
+                buildSearchMethodTools(conversationId, maxPapers),
                 "paper_search"
         ));
         agents.put("paper_reading_agent", buildAgent(
@@ -106,7 +377,11 @@ public class AcademicResearchService {
     }
 
     Object[] buildSearchMethodTools(String conversationId) {
-        return new Object[]{academicSearchTools.scopedToConversation(conversationId)};
+        return buildSearchMethodTools(conversationId, 8);
+    }
+
+    Object[] buildSearchMethodTools(String conversationId, int maxPapers) {
+        return new Object[]{academicSearchTools.scopedToConversation(conversationId, maxPapers)};
     }
 
     Object[] buildReadingMethodTools(String conversationId) {
@@ -138,6 +413,7 @@ public class AcademicResearchService {
                 .name("academic_research_supervisor")
                 .description("负责调度学术研究规划、论文搜索、论文精读、综合与质检的多 Agent 控制器")
                 .model(chatModel)
+                .mainAgent(subAgents.get("research_planner_agent"))
                 .systemPrompt(buildSupervisorPrompt())
                 .subAgents(List.copyOf(subAgents.values()))
                 .build();
@@ -224,7 +500,8 @@ public class AcademicResearchService {
                     "学术研究多 Agent 流程已完成，但未能生成最终报告。",
                     List.of("No final text found in supervisor state"));
         }
-        return extractResponseFromText(request.getConversationId(), finalOutput.get());
+        AcademicResearchResponse response = extractResponseFromText(request.getConversationId(), finalOutput.get());
+        return enforceStoredCandidateConfirmation(request, response);
     }
 
     AcademicResearchResponse extractResponseFromText(String conversationId, String rawText) {
@@ -362,6 +639,99 @@ public class AcademicResearchService {
             stripped = stripped.substring(0, stripped.length() - 3);
         }
         return stripped.trim();
+    }
+
+    private AcademicResearchResponse enforceStoredCandidateConfirmation(AcademicResearchRequest request,
+                                                                        AcademicResearchResponse response) {
+        if (response == null || response.getStatus() != AcademicResearchResponse.Status.NEEDS_CONFIRMATION) {
+            return response;
+        }
+        if (academicSearchSessionStore == null) {
+            return response;
+        }
+
+        List<AcademicSearchResultDto> storedCandidates = academicSearchSessionStore.get(request.getConversationId());
+        if (storedCandidates.isEmpty()) {
+            return response;
+        }
+
+        int maxPapers = request.normalizedMaxPapers();
+        List<AcademicSearchResultDto> boundedCandidates = storedCandidates.size() <= maxPapers
+                ? storedCandidates
+                : storedCandidates.subList(0, maxPapers);
+        List<String> warnings = new ArrayList<>(response.getWarnings());
+        if (storedCandidates.size() > boundedCandidates.size()) {
+            warnings.add("候选论文已按 maxPapers=" + maxPapers + " 截断。");
+        }
+        warnings.add("候选列表来自会话中实际保存的搜索结果；尚未进行全文精读。");
+
+        return AcademicResearchResponse.needsConfirmation(
+                request.getConversationId(),
+                buildCandidateConfirmationMarkdown(boundedCandidates, maxPapers),
+                boundedCandidates.size(),
+                warnings);
+    }
+
+    private String buildCandidateConfirmationMarkdown(List<AcademicSearchResultDto> candidates, int maxPapers) {
+        StringBuilder markdown = new StringBuilder();
+        markdown.append("## 候选论文列表\n\n");
+        markdown.append("以下候选来自本轮实际搜索结果，已按 maxPapers=")
+                .append(maxPapers)
+                .append(" 限制展示。当前尚未精读全文，请确认要精读的编号。\n\n");
+        markdown.append("| 编号 | 标题 | 年份 | 来源 | 摘要级线索 |\n");
+        markdown.append("|---:|---|---:|---|---|\n");
+        for (int i = 0; i < candidates.size(); i++) {
+            AcademicSearchResultDto candidate = candidates.get(i);
+            markdown.append("| ")
+                    .append(i + 1)
+                    .append(" | ")
+                    .append(escapeTableCell(displayValue(candidate.getTitle(), "未提供标题")))
+                    .append(" | ")
+                    .append(displayYear(candidate))
+                    .append(" | ")
+                    .append(escapeTableCell(displayValue(candidate.getSource(), "unknown")))
+                    .append(" | ")
+                    .append(escapeTableCell(truncate(displayValue(candidate.getSummary(), "暂无摘要"), 180)))
+                    .append(" |\n");
+        }
+        markdown.append("\n请确认要精读哪些编号，例如：")
+                .append(exampleConfirmation(candidates.size()))
+                .append("。\n\n");
+        markdown.append("> 当前所有候选仅为 abstract-level/limited evidence；只有后续读取结果 fullTextRead=true 时，才能作为全文精读证据。");
+        return markdown.toString();
+    }
+
+    private String exampleConfirmation(int candidateCount) {
+        if (candidateCount <= 1) {
+            return "精读 1";
+        }
+        return "精读 1, " + candidateCount;
+    }
+
+    private String displayYear(AcademicSearchResultDto candidate) {
+        if (candidate.getYear() != null) {
+            return String.valueOf(candidate.getYear());
+        }
+        String publishedAt = candidate.getPublishedAt();
+        if (publishedAt != null && publishedAt.length() >= 4) {
+            return publishedAt.substring(0, 4);
+        }
+        return "未知";
+    }
+
+    private String displayValue(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    private String escapeTableCell(String value) {
+        return value.replace("|", "\\|").replace("\r", " ").replace("\n", " ");
+    }
+
+    private String truncate(String value, int maxChars) {
+        if (value.length() <= maxChars) {
+            return value;
+        }
+        return value.substring(0, maxChars) + "...";
     }
 
     private boolean isBlank(String value) {
