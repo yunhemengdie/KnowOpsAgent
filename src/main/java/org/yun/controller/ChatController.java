@@ -632,10 +632,14 @@ public class ChatController {
         try {
             emitter.send(SseEmitter.event().name("message")
                     .data(SseMessage.error(error.getMessage()), MediaType.APPLICATION_JSON));
-        } catch (IOException ex) {
-            logger.error("发送错误消息失败", ex);
+        } catch (IOException | IllegalStateException ex) {
+            logger.debug("SSE 通道已关闭，跳过错误消息发送: conversationId={}", context.conversationId(), ex);
         }
-        emitter.completeWithError(error);
+        try {
+            emitter.completeWithError(error);
+        } catch (IllegalStateException ex) {
+            logger.debug("SSE 通道已完成，跳过 completeWithError: conversationId={}", context.conversationId(), ex);
+        }
     }
 
     private void handleStreamComplete(StringBuilder fullAnswerBuilder, ConversationContext context, SseEmitter emitter) {

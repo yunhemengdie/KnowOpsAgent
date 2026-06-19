@@ -25,9 +25,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -36,6 +39,29 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ChatControllerHistoryCacheTest {
+
+    @Test
+    void streamErrorHandlerDoesNotThrowWhenEmitterAlreadyCompleted() throws Exception {
+        ChatController controller = new ChatController();
+        ChatReferenceCollector referenceCollector = mock(ChatReferenceCollector.class);
+        ChatHistoryCacheService historyCacheService = mock(ChatHistoryCacheService.class);
+        ReflectionTestUtils.setField(controller, "chatReferenceCollector", referenceCollector);
+        ReflectionTestUtils.setField(controller, "chatHistoryCacheService", historyCacheService);
+
+        SseEmitter emitter = new SseEmitter();
+        emitter.complete();
+        Object context = conversationContext("conversation-1", "assistant-1");
+
+        assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(
+                controller,
+                "handleStreamError",
+                new RuntimeException("upstream failed"),
+                context,
+                emitter));
+
+        verify(referenceCollector).clear("assistant-1");
+        verify(historyCacheService).deleteHistory("conversation-1");
+    }
 
     @Test
     void historyEndpointsReturnHydratedMessageResponses() {
@@ -242,5 +268,26 @@ class ChatControllerHistoryCacheTest {
         org.junit.jupiter.api.Assertions.assertEquals(List.of("课程大作业要求.pdf"), documentContext.documentTitles());
         verify(chatService).createReactAgent(eq(chatModel), eq("system prompt"), eq("assistant-1"),
                 any(RewriteContext.class), eq(false), eq("conversation-1"));
+    }
+
+    private Object conversationContext(String conversationId, String assistantMessageId) throws Exception {
+        Class<?> contextClass = Class.forName("org.yun.controller.ChatController$ConversationContext");
+        java.lang.reflect.Constructor<?> constructor = contextClass.getDeclaredConstructor(
+                String.class,
+                String.class,
+                String.class,
+                String.class,
+                List.class,
+                boolean.class,
+                DocumentContext.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(
+                "user-1",
+                conversationId,
+                assistantMessageId,
+                "question",
+                List.of(),
+                false,
+                DocumentContext.empty());
     }
 }
