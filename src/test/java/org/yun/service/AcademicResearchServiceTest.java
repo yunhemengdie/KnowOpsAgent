@@ -11,6 +11,7 @@ import org.yun.dto.AcademicResearchResponse;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -112,5 +113,85 @@ class AcademicResearchServiceTest {
         assertNotNull(agents.get("paper_reading_agent"));
         assertNotNull(agents.get("synthesis_agent"));
         assertNotNull(agents.get("critic_agent"));
+    }
+
+    @Test
+    void buildTaskPromptIncludesStructuredAcademicResearchRequest() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+        AcademicResearchRequest request = new AcademicResearchRequest();
+        request.setConversationId("conversation-1");
+        request.setMessage("帮我做 LLM agents for AIOps 的 related work");
+        request.setMaxPapers(12);
+        request.setConfirmedPaperIndexes(List.of(1, 3, 5));
+        request.setOutputType(AcademicResearchRequest.OutputType.RELATED_WORK);
+
+        String prompt = service.buildTaskPrompt(request);
+
+        assertTrue(prompt.contains("conversation-1"));
+        assertTrue(prompt.contains("maxPapers: 8"));
+        assertTrue(prompt.contains("confirmedPaperIndexes: [1, 3, 5]"));
+        assertTrue(prompt.contains("RELATED_WORK"));
+        assertTrue(prompt.contains("LLM agents for AIOps"));
+        assertTrue(prompt.contains("Only read papers selected by number"));
+        assertTrue(prompt.contains("fullTextRead=true"));
+    }
+
+    @Test
+    void extractResponseFromJsonFinalReportHandlesNeedsConfirmation() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+
+        AcademicResearchResponse response = service.extractResponseFromText(
+                "conversation-1",
+                """
+                {
+                  "decision": "FINISH",
+                  "status": "NEEDS_CONFIRMATION",
+                  "candidateCount": 8,
+                  "readPaperIndexes": [],
+                  "warnings": ["未精读任何论文"],
+                  "finalReport": "请确认要精读哪些编号，例如：精读 1, 3, 5。"
+                }
+                """);
+
+        assertEquals(AcademicResearchResponse.Status.NEEDS_CONFIRMATION, response.getStatus());
+        assertEquals(8, response.getCandidateCount());
+        assertTrue(response.getReadPaperIndexes().isEmpty());
+        assertEquals(List.of("未精读任何论文"), response.getWarnings());
+        assertTrue(response.getMessage().contains("请确认"));
+    }
+
+    @Test
+    void extractResponseFromJsonFinalReportHandlesCompletedReport() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+
+        AcademicResearchResponse response = service.extractResponseFromText(
+                "conversation-1",
+                """
+                {
+                  "decision": "FINISH",
+                  "status": "COMPLETED",
+                  "candidateCount": 8,
+                  "readPaperIndexes": [1, 3],
+                  "warnings": ["第 3 篇为 abstract-level evidence"],
+                  "finalReport": "# Related Work\\n\\n全文证据与摘要级证据已区分。"
+                }
+                """);
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertEquals(List.of(1, 3), response.getReadPaperIndexes());
+        assertFalse(response.getMessage().contains("\"decision\""));
+        assertTrue(response.getMessage().contains("# Related Work"));
+    }
+
+    @Test
+    void extractResponseFromPlainMarkdownFallsBackToCompletedMessage() {
+        AcademicResearchService service = new AcademicResearchService(new AcademicResearchPromptLoader());
+
+        AcademicResearchResponse response = service.extractResponseFromText(
+                "conversation-1",
+                "# Related Work\n\n这是普通 Markdown 输出。");
+
+        assertEquals(AcademicResearchResponse.Status.COMPLETED, response.getStatus());
+        assertTrue(response.getMessage().contains("普通 Markdown"));
     }
 }
