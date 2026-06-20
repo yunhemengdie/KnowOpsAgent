@@ -44,6 +44,8 @@ class AcademicSearchSkillWiringTest {
             assertTrue(text.contains("Do not claim to have read the full PDF"));
             assertTrue(text.contains("Preserve the exact order returned by `searchAcademicPapers`"));
             assertTrue(text.contains("Do not re-rank, regroup, or reorder the returned papers"));
+            assertTrue(text.contains("maxResults=1"));
+            assertTrue(text.contains("one representative paper"));
 
             assertFalse(text.contains("readAcademicPaperFromLastSearch"));
             assertFalse(text.contains("Full-reading"));

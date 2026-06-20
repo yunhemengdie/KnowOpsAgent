@@ -325,6 +325,7 @@ public class ChatService {
                     如果用户只是普通查找、推荐或检索论文，请通过 SkillsAgentHook/read_skill 读取 academic-search skill，按 skill 说明调用 searchAcademicPapers。
                     如果用户是在阅读、精读、deep-read、分析某一篇论文，或要求“精读第 N 篇”，请读取 academic-paper-reading skill，并按该 skill 决定是否先搜索、展示候选或调用 readAcademicPaperFromLastSearch。
                     默认检索 5-8 篇、最多 8 篇、优先近 5 年的相关论文；如果用户指定数量、年份或方向，以用户要求为准。
+                    如果用户明确要求“一篇”、one representative paper 或 single paper，调用 searchAcademicPapers 时传 maxResults=1，并只展示返回的一篇。
                     回答只能基于 searchAcademicPapers 返回的标题、作者、年份、链接和摘要级信息给出摘要级指导；不要编造论文信息，不要声称已阅读 PDF 全文。
                     如果用户明确选择“第 N 篇”，可以通过 academic-paper-reading skill 调用 readAcademicPaperFromLastSearch；arXiv PDF 和 OpenAlex 明确提供的开放 PDF 可进入 MinerU 全文精读，只有工具返回 fullTextRead=true 时才可声称基于全文精读。
                     如果用户通过标题、DOI、arXiv ID、URL、PDF URL、关键词或自然语言描述要求精读某篇论文，必须先展示候选编号让用户确认；不要自动调用 readAcademicPaperFromLastSearch。

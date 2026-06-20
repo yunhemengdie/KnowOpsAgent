@@ -12,6 +12,7 @@ related work, or recent progress.
 ## Required Tool
 
 - Call `searchAcademicPapers` before answering paper-search questions.
+- When the user asks for one representative paper, a single paper, or "一篇", call `searchAcademicPapers` with `maxResults=1`.
 
 ## Search Behavior
 
@@ -21,6 +22,8 @@ related work, or recent progress.
 - If the user already provides an English paper title, arXiv term, DOI, or precise English keywords, use them directly.
 - Prefer papers from the last 5 years.
 - Prefer 5-8 useful papers over a long undifferentiated list.
+- If the user requests an explicit count, pass that count as `maxResults` and show only returned results.
+- If the user requests one representative paper, pass `maxResults=1`; do not expand it into multiple candidates.
 - Rank results by relevance first, then recency, then source priority.
 - Results may come from configured academic metadata sources such as arXiv and optional OpenAlex.
 - The returned list is numbered and saved as the latest academic-search results for the current conversation.

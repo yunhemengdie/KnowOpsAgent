@@ -48,14 +48,28 @@ public class AcademicSearchTools {
         return new AcademicSearchTools(academicSearchService, sessionStore, conversationId, maxResults);
     }
 
-    @Tool(description = "Search external academic papers via configured academic metadata sources such as arXiv and optional OpenAlex. Use concise English academic keywords for Chinese or conversational input. Returns up to 8 numbered abstract-level paper metadata results and saves them as the latest academic-search results for this conversation.")
     public List<AcademicSearchResultDto> searchAcademicPapers(
-            @ToolParam(description = "Research topic, paper title, or concise English academic search query") String query) {
-        List<AcademicSearchResultDto> results = academicSearchService.search(query, maxResults);
+            String query) {
+        return searchAcademicPapers(query, null);
+    }
+
+    @Tool(description = "Search external academic papers via configured academic metadata sources such as arXiv and optional OpenAlex. Use concise English academic keywords for Chinese or conversational input. Pass maxResults when the user requests a specific count, for example maxResults=1 for one representative paper. Returns numbered abstract-level paper metadata results and saves them as the latest academic-search results for this conversation.")
+    public List<AcademicSearchResultDto> searchAcademicPapers(
+            @ToolParam(description = "Research topic, paper title, or concise English academic search query") String query,
+            @ToolParam(description = "Optional requested result count. Use 1 when the user asks for one representative paper. Capped by the current conversation scope and never above 8.") Integer maxResults) {
+        int effectiveMaxResults = effectiveMaxResults(maxResults);
+        List<AcademicSearchResultDto> results = academicSearchService.search(query, effectiveMaxResults);
         if (sessionStore != null && conversationId != null && !conversationId.isBlank()) {
             sessionStore.save(conversationId, results);
         }
         return results;
+    }
+
+    private int effectiveMaxResults(Integer requestedMaxResults) {
+        if (requestedMaxResults == null || requestedMaxResults < 1) {
+            return maxResults;
+        }
+        return Math.min(normalizeMaxResults(requestedMaxResults), maxResults);
     }
 
     private int normalizeMaxResults(int maxResults) {
