@@ -3,6 +3,7 @@ package org.yun.service.mineru;
 import org.yun.service.FileStorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.*;
@@ -25,6 +26,9 @@ public class PdfParseService {
     private final MineruCloudApiClient mineruClient;
     private final FileStorageService fileStorageService;
     private final ImageDescriptionService imageDescriptionService;
+
+    @Value("${image-description.max-images-per-document:3}")
+    private int maxImagesPerDocument = 3;
 
     public PdfParseService(MineruCloudApiClient mineruClient,
                            FileStorageService fileStorageService,
@@ -107,14 +111,21 @@ public class PdfParseService {
                 String name = p.getFileName().toString().toLowerCase();
                 int dot = name.lastIndexOf('.');
                 return dot > 0 && IMAGE_EXTENSIONS.contains(name.substring(dot + 1));
-            }).toList();
+            }).sorted().toList();
         }
     }
 
     private String processImages(String markdown, List<Path> imageFiles, Path extractDir, Long documentId, String conversationId) {
         Map<String, String> localToDescription = new HashMap<>();
+        int maxDescriptions = Math.max(maxImagesPerDocument, 0);
+        int attemptedDescriptions = 0;
 
         for (Path imageFile : imageFiles) {
+            if (attemptedDescriptions >= maxDescriptions) {
+                logger.debug("Skip image description after reaching per-document limit: {}", imageFile);
+                continue;
+            }
+            attemptedDescriptions++;
             try {
                 String relativePath = extractDir.relativize(imageFile).toString().replace("\\", "/");
 

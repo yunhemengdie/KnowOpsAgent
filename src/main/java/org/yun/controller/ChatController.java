@@ -625,8 +625,8 @@ public class ChatController {
                     }
                 }
             }
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+        } catch (IOException | IllegalStateException e) {
+            logger.debug("SSE 通道已关闭，跳过流式内容发送: {}", e.getMessage());
         }
     }
 

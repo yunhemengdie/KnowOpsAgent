@@ -104,6 +104,7 @@ image-description:
   api-key: ${IMAGE_DESCRIPTION_API_KEY:${OPENAI_API_KEY:}}
   base-url: ${IMAGE_DESCRIPTION_BASE_URL:${OPENAI_BASE_URL:https://integrate.api.nvidia.com/v1}}
   model: ${IMAGE_DESCRIPTION_MODEL:moonshotai/kimi-k2.6}
+  max-images-per-document: ${IMAGE_DESCRIPTION_MAX_IMAGES_PER_DOCUMENT:3}
   temperature: ${IMAGE_DESCRIPTION_TEMPERATURE:0.2}
   max-tokens: ${IMAGE_DESCRIPTION_MAX_TOKENS:512}
   top-p: ${IMAGE_DESCRIPTION_TOP_P:0.8}

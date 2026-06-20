@@ -1,6 +1,9 @@
 package org.yun.controller;
 
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
+import com.alibaba.cloud.ai.graph.OverAllState;
+import com.alibaba.cloud.ai.graph.streaming.OutputType;
+import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.yun.chat.dto.ChatMessageResponse;
 import org.yun.chat.entity.ChatConversation;
@@ -20,6 +23,7 @@ import org.yun.service.ChatService;
 import org.yun.service.RewriteContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -62,6 +66,25 @@ class ChatControllerHistoryCacheTest {
 
         verify(referenceCollector).clear("assistant-1");
         verify(historyCacheService).deleteHistory("conversation-1");
+    }
+
+    @Test
+    void streamOutputHandlerDoesNotThrowWhenEmitterAlreadyCompleted() {
+        ChatController controller = new ChatController();
+        SseEmitter emitter = new SseEmitter();
+        emitter.complete();
+
+        assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(
+                controller,
+                "handleStreamOutput",
+                new StreamingOutput<>(
+                        new AssistantMessage("chunk"),
+                        "node",
+                        "task",
+                        new OverAllState(),
+                        OutputType.AGENT_MODEL_STREAMING),
+                new StringBuilder(),
+                emitter));
     }
 
     @Test
